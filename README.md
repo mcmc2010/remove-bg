@@ -10,6 +10,8 @@ A powerful React + Vite application that removes backgrounds from images directl
 - 🏃‍♂️ Local processing - no server uploads needed
 - 🔒 Privacy-focused - all processing happens in your browser
 - ⚡ Optional WebGPU acceleration for supported browsers
+- 📦 Self-hosted models and ONNX Runtime - no model downloads at runtime
+- 📱 Quantized model on mobile devices
 
 ## Technical Implementation
 
@@ -17,7 +19,7 @@ The app implements a cross-browser approach to background removal with optional 
 
 ### Default Implementation (All Browsers)
 - Uses [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4), a robust background removal model
-- Ensures consistent performance across all modern browsers
+- Desktop loads the full-precision model; mobile and iOS load the quantized model
 - Processes images efficiently using WebAssembly
 
 ### Optional WebGPU Acceleration
@@ -25,7 +27,7 @@ The app implements a cross-browser approach to background removal with optional 
 - Can be enabled through a dropdown when WebGPU is available
 - Leverages GPU acceleration for potentially faster processing
 
-Both implementations use Transformers.js to run the machine learning models directly in the browser, eliminating the need for server-side processing.
+Both implementations use Transformers.js to run the machine learning models directly in the browser, eliminating the need for server-side processing. The model files and the ONNX Runtime WASM are served from this app; remote model downloads are disabled at runtime.
 
 ## How It Works
 
@@ -49,15 +51,26 @@ git clone https://github.com/addyosmani/bg-remove.git
 npm install
 ```
 
-3. Start the development server:
+3. Download the model files (one-time, ~244 MB):
+```bash
+python3 scripts/download_models.py
+```
+The script only uses the Python standard library. Files that already exist are skipped, interrupted downloads resume from a `.part` file, and `HF_ENDPOINT=https://hf-mirror.com` can be used in regions where Hugging Face is slow.
+
+4. Start the development server:
 ```bash
 npm run dev
 ```
 
+### Local assets
+
+- `public/models/` - model weights downloaded by the script above (ignored by git)
+- `public/ort/` - ONNX Runtime WASM files, committed so the app works without fetching a runtime at startup
+
 ## Browser Support
 
 - **Default Experience**: All modern browsers (Chrome, Firefox, Safari, Edge)
-- **Optional WebGPU**: Available in browsers with WebGPU support (Chrome Canary with WebGPU flags enabled)
+- **Optional WebGPU**: Available in browsers with WebGPU support (recent Chrome, Edge, and Safari)
 
 ## Technical Stack
 
