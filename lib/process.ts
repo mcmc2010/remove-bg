@@ -7,6 +7,17 @@ import {
   Processor
 } from "@huggingface/transformers";
 
+// Serve all ML assets locally from the `public/` directory so the app never
+// needs to download models or the ONNX runtime from the internet.
+// Model files live in `public/models/<org>/<model>/...`.
+const ASSET_BASE = import.meta.env.BASE_URL;
+env.allowLocalModels = true;
+env.allowRemoteModels = false;
+env.localModelPath = `${ASSET_BASE}models/`;
+if (env.backends?.onnx?.wasm) {
+  env.backends.onnx.wasm.wasmPaths = `${ASSET_BASE}ort/`;
+}
+
 // Initialize different model configurations
 const WEBGPU_MODEL_ID = "Xenova/modnet";
 const FALLBACK_MODEL_ID = "briaai/RMBG-1.4";
@@ -38,6 +49,19 @@ const isIOS = () => {
   || (navigator.userAgent.includes("Mac") && "ontouchend" in document);
 };
 
+// Mobile device detection, used to choose between the quantized model
+// (mobile, smaller/faster) and the full-precision model (desktop).
+const isMobileDevice = () => {
+  if (isIOS()) {
+    return true;
+  }
+  const uaData = (navigator as any).userAgentData;
+  if (uaData && typeof uaData.mobile === "boolean") {
+    return uaData.mobile;
+  }
+  return /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent);
+};
+
 const state: ModelState = {
   model: null,
   processor: null,
@@ -60,8 +84,7 @@ async function initializeWebGPU() {
       return false;
     }
 
-    // Configure environment for WebGPU
-    env.allowLocalModels = false;
+    // Configure environment for WebGPU (models are served locally)
     if (env.backends?.onnx?.wasm) {
       env.backends.onnx.wasm.proxy = false;
     }
@@ -92,12 +115,13 @@ export async function initializeModel(forceModelId?: string): Promise<boolean> {
     // Always use RMBG-1.4 for iOS
     if (state.isIOS) {
       console.log('iOS detected, using RMBG-1.4 model');
-      env.allowLocalModels = false;
       if (env.backends?.onnx?.wasm) {
         env.backends.onnx.wasm.proxy = true;
       }
 
       state.model = await AutoModel.from_pretrained(FALLBACK_MODEL_ID, {
+        // Mobile devices use the quantized (smaller) weights.
+        dtype: "q8",
         config: { model_type: 'custom' }
       });
 
@@ -133,15 +157,22 @@ export async function initializeModel(forceModelId?: string): Promise<boolean> {
       // If WebGPU fails, fall through to fallback model without error
     }
     
-    // Use fallback model
-    env.allowLocalModels = false;
+    // Use fallback model (models are served locally)
     if (env.backends?.onnx?.wasm) {
       env.backends.onnx.wasm.proxy = true;
     }
     
+    // Use the full-precision model on desktop and the quantized model on mobile
+    const mobile = isMobileDevice();
+    const dtype = mobile ? "q8" : "fp32";
+    console.log(`Using ${dtype} RMBG-1.4 model (${mobile ? "mobile" : "desktop"} device)`);
+
     state.model = await AutoModel.from_pretrained(FALLBACK_MODEL_ID, {
-      progress_callback: (progress) => {
-        console.log(`Loading model: ${Math.round(progress * 100)}%`);
+      dtype,
+      progress_callback: (progress: { progress?: number }) => {
+        if (typeof progress?.progress === "number") {
+          console.log(`Loading model: ${Math.round(progress.progress)}%`);
+        }
       }
     });
     
