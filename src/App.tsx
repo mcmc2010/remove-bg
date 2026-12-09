@@ -46,8 +46,9 @@ export default function App() {
     }
 
     // Only check iOS on load since that won't change
-    const { isIOS: isIOSDevice } = getModelInfo();
+    const { isIOS: isIOSDevice, isWebGPUSupported } = getModelInfo();
     setIsIOS(isIOSDevice);
+    setIsWebGPU(isWebGPUSupported);
     setIsLoading(false);
   }, []);
 
@@ -178,13 +179,18 @@ export default function App() {
                 <select
                   value={currentModel}
                   onChange={handleModelChange}
-                  className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  disabled={!isWebGPU}
+                  className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isLoading || isModelSwitching}
+                  title={
+                    isWebGPU
+                      ? undefined
+                      : "WebGPU is not available in this browser"
+                  }
                 >
                   <option value="briaai/RMBG-1.4">RMBG-1.4 (Cross-browser)</option>
-                  {isWebGPU && (
-                    <option value="Xenova/modnet">MODNet (WebGPU)</option>
-                  )}
+                  <option value="Xenova/modnet" disabled={!isWebGPU}>
+                    MODNet (WebGPU{isWebGPU ? "" : " - unavailable"})
+                  </option>
                 </select>
               </div>
             )}
@@ -201,16 +207,14 @@ export default function App() {
         <div className={`grid ${images.length === 0 ? 'grid-cols-2 gap-8' : 'grid-cols-1'}`}>
           {images.length === 0 && (
             <div className="flex flex-col justify-center items-start">
-              <img 
-                src="hero.png"
-                alt="Surprised man"
-                className="mb-6 w-full object-cover h-[400px]"
-              />
               <h2 className="text-3xl font-bold text-gray-800 mb-4">
-                Remove Image Background
+                Image Editor
               </h2>
               <p className="text-lg text-gray-600 mb-4">
-                100% Automatically and Free
+                * Remove image backgrounds instantly with AI. No sign-up required.
+              </p>
+              <p className="text-lg text-gray-600 mb-4">
+                * 100% Automatically and Free
               </p>
               <p className="text-gray-500">
                 Upload your image and let our AI remove the background instantly. Perfect for professional photos, product images, and more.

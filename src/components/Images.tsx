@@ -1,6 +1,7 @@
-import React, { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ImageFile } from "../App";
 import { EditModal } from "./EditModal";
+import { Lightbox } from "./Lightbox";
 
 interface ImagesProps {
   images: ImageFile[];
@@ -46,50 +47,97 @@ interface ImageSpotProps {
 
 function ImageSpot({ image, onDelete }: ImageSpotProps) {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [processedImageUrl, setProcessedImageUrl] = useState("");
+  const [url, setUrl] = useState("");
+  const [processedURL, setProcessedURL] = useState("");
 
-  const url = URL.createObjectURL(image.file);
-  const processedURL = image.processedFile ? URL.createObjectURL(image.processedFile) : "";
+  useEffect(() => {
+    const nextUrl = URL.createObjectURL(image.file);
+    setUrl(nextUrl);
+    return () => URL.revokeObjectURL(nextUrl);
+  }, [image.file]);
+
+  useEffect(() => {
+    if (!image.processedFile) {
+      setProcessedURL("");
+      return;
+    }
+
+    const nextUrl = URL.createObjectURL(image.processedFile);
+    setProcessedURL(nextUrl);
+    return () => URL.revokeObjectURL(nextUrl);
+  }, [image.processedFile]);
+
   const isProcessing = !image.processedFile;
+  const previewUrl = isProcessing ? url : processedImageUrl || processedURL || url;
+  const previewAlt = isProcessing
+    ? `Original image ${image.file.name}`
+    : `Processed image ${image.file.name}`;
+  const closeLightbox = useCallback(() => setIsLightboxOpen(false), []);
 
   const handleEditSave = (editedImageUrl: string) => {
     setProcessedImageUrl(editedImageUrl);
   };
 
-  const transparentBg = `url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQBAMAAADt3eJSAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAGUExURb+/v////5nD/3QAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAAUSURBVBjTYwABQSCglEENMxgYGAAynwRB8BEAgQAAAABJRU5ErkJggg==")`;
-
   return (
     <div className="bg-white rounded-lg shadow-md overflow-hidden">
       <div className="relative">
-        {isProcessing ? (
-          <div className="relative">
-            <img
-              className="w-full aspect-square object-cover opacity-50 transition-opacity duration-200"
-              src={url}
-              alt={`Processing image ${image.id}`}
-            />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="bg-black bg-opacity-50 px-4 py-2 rounded-lg">
-                <div className="inline-block animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-white mr-2"></div>
-                <span className="text-white font-medium">Processing...</span>
+        <button
+          type="button"
+          onClick={() => setIsLightboxOpen(true)}
+          disabled={isProcessing}
+          aria-busy={isProcessing}
+          className={`group relative block w-full overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
+            isProcessing ? "cursor-wait" : "cursor-zoom-in"
+          }`}
+          title={isProcessing ? "Processing image..." : "Click to enlarge"}
+          aria-label={
+            isProcessing ? `Processing image ${image.file.name}` : previewAlt
+          }
+        >
+          {isProcessing ? (
+            <div className="relative">
+              <img
+                className="w-full aspect-square object-cover opacity-50 transition-opacity duration-200"
+                src={url}
+                alt={`Processing image ${image.id}`}
+              />
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div className="bg-black bg-opacity-50 px-4 py-2 rounded-lg">
+                  <div className="inline-block animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-white mr-2"></div>
+                  <span className="text-white font-medium">Processing...</span>
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <div 
-            className="w-full aspect-square"
-            style={{ 
-              background: transparentBg,
-              backgroundRepeat: 'repeat'
-            }}
-          >
-            <img
-              className="w-full h-full object-cover transition-opacity duration-200"
-              src={processedImageUrl || processedURL}
-              alt={`Processed image ${image.id}`}
-            />
-          </div>
-        )}
+          ) : (
+            <div className="w-full aspect-square bg-checkered">
+              <img
+                className="w-full h-full object-cover transition-opacity duration-200"
+                src={processedImageUrl || processedURL}
+                alt={`Processed image ${image.id}`}
+              />
+            </div>
+          )}
+          {!isProcessing && (
+            <span className="pointer-events-none absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white shadow-sm backdrop-blur-sm opacity-80 transition-opacity duration-200 group-hover:opacity-100">
+              <svg
+                className="h-4 w-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="2"
+                  d="M21 21l-4.35-4.35m1.6-5.4a7 7 0 11-14 0 7 7 0 0114 0zM11 8v6m-3-3h6"
+                />
+              </svg>
+            </span>
+          )}
+        </button>
       </div>
 
       {!isProcessing && (
@@ -135,6 +183,14 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
         isOpen={isEditModalOpen}
         onClose={() => setIsEditModalOpen(false)}
         onSave={handleEditSave}
+      />
+
+      <Lightbox
+        src={previewUrl}
+        alt={previewAlt}
+        caption={image.file.name}
+        isOpen={isLightboxOpen}
+        onClose={closeLightbox}
       />
     </div>
   );

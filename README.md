@@ -7,6 +7,7 @@ A powerful React + Vite application that removes backgrounds from images directl
 - 🎯 One-click background removal for images
 - 🎨 Custom background color and image selection
 - 💾 Download options for both transparent and colored backgrounds
+- 🔍 Click any result to open a full-screen preview with zoom and drag-to-pan
 - 🏃‍♂️ Local processing - no server uploads needed
 - 🔒 Privacy-focused - all processing happens in your browser
 - ⚡ Optional WebGPU acceleration for supported browsers
@@ -71,6 +72,10 @@ npm run dev
 
 - **Default Experience**: All modern browsers (Chrome, Firefox, Safari, Edge)
 - **Optional WebGPU**: Available in browsers with WebGPU support (recent Chrome, Edge, and Safari)
+
+## Roadmap
+
+- [ ] Evaluate [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) as an optional high-quality model for desktop WebGPU. See [docs/rmbg-2.0.md](docs/rmbg-2.0.md) for the size, compatibility, and validation plan.
 
 ## Technical Stack
 
