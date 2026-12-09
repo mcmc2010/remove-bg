@@ -15,7 +15,13 @@ env.allowLocalModels = true;
 env.allowRemoteModels = false;
 env.localModelPath = `${ASSET_BASE}models/`;
 if (env.backends?.onnx?.wasm) {
-  env.backends.onnx.wasm.wasmPaths = `${ASSET_BASE}ort/`;
+  // Use the object form so transformers.js pre-fetches the .mjs factory and
+  // loads it from a blob URL. Vite does not allow importing modules from
+  // `public/`, which is where the self-hosted runtime files live.
+  env.backends.onnx.wasm.wasmPaths = {
+    mjs: `${ASSET_BASE}ort/ort-wasm-simd-threaded.asyncify.mjs`,
+    wasm: `${ASSET_BASE}ort/ort-wasm-simd-threaded.asyncify.wasm`,
+  };
 }
 
 // Initialize different model configurations
