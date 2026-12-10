@@ -4,8 +4,9 @@ A powerful React + Vite application that removes backgrounds from images directl
 
 ## Features
 
-- 🎯 One-click background removal for images
+- 🎯 Background removal for images with an explicit start button
 - 📐 Resize queued images to a custom width (aspect ratio preserved, 4K max)
+- 📏 Ready badges show each queued image's dimensions
 - 🎨 Custom background color and image selection
 - 💾 Download options for both transparent and colored backgrounds
 - 🔍 Click any result to open a full-screen preview with zoom and drag-to-pan
@@ -35,17 +36,19 @@ The app implements a cross-browser approach to background removal with optional 
 - Higher quality edges, but much larger and heavier; it currently hits browser memory limits on some devices
 - See [docs/rmbg-2.0.md](docs/rmbg-2.0.md) for the validation status and known blockers
 
-Both implementations use Transformers.js to run the machine learning models directly in the browser, eliminating the need for server-side processing. The model files and the ONNX Runtime WASM are served from this app; remote model downloads are disabled at runtime.
+These implementations use Transformers.js to run the machine learning models directly in the browser, eliminating the need for server-side processing. The model files and the ONNX Runtime WASM are served from this app; remote model downloads are disabled at runtime.
 
 ## How It Works
 
-1. **File Selection**: Add images to the processing queue, optionally resizing them to a custom width first
-2. **Model Selection**: 
+1. **Add images**: drag and drop, pick files, or paste from the clipboard. Images are queued; processing does not start automatically. Each queued card shows `Ready · W × H`.
+2. **Resize (optional)**: click **Resize**, enter a width, and the height is calculated proportionally. The longest side is capped at 4096 px. Resizing is independent from background removal.
+3. **Model Selection**:
    - By default, uses RMBG-1.4 for maximum compatibility
-   - If WebGPU is available, offers option to switch to MODNet
-3. **Background Removal**: Click **Remove Background** to run the selected ML model and create alpha masks
-4. **Customization**: Choose a custom background color, image or keep transparency
-5. **Export**: Download your processed media with either transparent or colored background
+   - If WebGPU is available, offers MODNet
+   - RMBG-2.0 is available as an experimental option when its local fp16 weights are installed
+4. **Background Removal**: click **Remove Background** to run the selected model on all queued images and create alpha masks
+5. **Customization**: Choose a custom background color, image or keep transparency
+6. **Export**: Download your processed media with either transparent or colored background
 
 ## Getting Started
 
@@ -87,12 +90,15 @@ npm run dev
 
 ## Roadmap
 
-- [ ] Evaluate [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) as an optional high-quality model for desktop WebGPU. See [docs/rmbg-2.0.md](docs/rmbg-2.0.md) for the size, compatibility, and validation plan.
+- [ ] Finish [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) as an optional high-quality desktop model. It is wired up as an experimental option, but the official fp16 export needs shape-metadata cleanup and wide Concat/Split graph surgery, and the browser's ~4 GB WASM memory limit is still a blocker. See [docs/rmbg-2.0.md](docs/rmbg-2.0.md).
+- [ ] Move background removal to a Web Worker. The current WebGPU-compatible setup runs RMBG-1.4 on the main thread; a worker would keep the UI responsive while preserving model switching.
 
 ## Technical Stack
 
 - React + Vite for the frontend framework
 - Transformers.js for ML model inference
+- ONNX Runtime Web for WASM and WebGPU execution
+- Canvas 2D and `createImageBitmap` for high-quality, aspect-preserving resizing
 - RMBG-1.4 as the default cross-browser model
 - Optional WebGPU acceleration with MODNet
 - IndexedDB (via Dexie.js) for local file management
