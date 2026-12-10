@@ -51,8 +51,10 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
   const [processedImageUrl, setProcessedImageUrl] = useState("");
   const [url, setUrl] = useState("");
   const [processedURL, setProcessedURL] = useState("");
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
 
   useEffect(() => {
+    setDimensions(null);
     const nextUrl = URL.createObjectURL(image.file);
     setUrl(nextUrl);
     return () => URL.revokeObjectURL(nextUrl);
@@ -131,13 +133,26 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
                 className="w-full h-full object-cover transition-opacity duration-200"
                 src={url}
                 alt={`Original image ${image.id}`}
+                onLoad={(event) => {
+                  const { naturalWidth, naturalHeight } = event.currentTarget;
+                  if (!naturalWidth || !naturalHeight) return;
+                  setDimensions((previous) =>
+                    previous?.width === naturalWidth && previous?.height === naturalHeight
+                      ? previous
+                      : { width: naturalWidth, height: naturalHeight }
+                  );
+                }}
               />
               <span
-                className={`pointer-events-none absolute left-2 top-2 rounded-full px-2.5 py-1 text-xs font-medium text-white ${
+                className={`pointer-events-none absolute left-2 top-2 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-white ${
                   image.status === "error" ? "bg-red-600/90" : "bg-black/55 backdrop-blur-sm"
                 }`}
               >
-                {image.status === "error" ? "Processing failed" : "Ready"}
+                {image.status === "error"
+                  ? "Processing failed"
+                  : dimensions
+                    ? `Ready · ${dimensions.width} × ${dimensions.height}`
+                    : "Ready"}
               </span>
             </div>
           )}
