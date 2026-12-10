@@ -5,6 +5,7 @@ A powerful React + Vite application that removes backgrounds from images directl
 ## Features
 
 - 🎯 One-click background removal for images
+- 📐 Resize queued images to a custom width (aspect ratio preserved, 4K max)
 - 🎨 Custom background color and image selection
 - 💾 Download options for both transparent and colored backgrounds
 - 🔍 Click any result to open a full-screen preview with zoom and drag-to-pan
@@ -38,7 +39,7 @@ Both implementations use Transformers.js to run the machine learning models dire
 
 ## How It Works
 
-1. **File Selection**: Add images to the processing queue
+1. **File Selection**: Add images to the processing queue, optionally resizing them to a custom width first
 2. **Model Selection**: 
    - By default, uses RMBG-1.4 for maximum compatibility
    - If WebGPU is available, offers option to switch to MODNet

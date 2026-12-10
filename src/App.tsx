@@ -1,8 +1,10 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useDropzone } from "react-dropzone";
 import { Images } from "./components/Images";
+import { ResizeDialog } from "./components/ResizeDialog";
 import { processImages, initializeModel, getModelInfo, detectHighQualitySupport } from "../lib/process";
 import type { ModelId } from "../lib/process";
+import { getImageSize, resizeImageFile, type ImageSize } from "../lib/resize";
 
 interface AppError {
   message: string;
@@ -52,6 +54,9 @@ export default function App() {
   const [isModelReady, setIsModelReady] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState<{ done: number; total: number } | null>(null);
+  const [isResizeOpen, setIsResizeOpen] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
+  const [resizeSourceSize, setResizeSourceSize] = useState<ImageSize | null>(null);
   const [images, setImages] = useState<ImageFile[]>([]);
   const nextImageId = useRef(0);
 
@@ -130,6 +135,60 @@ export default function App() {
   const pendingImages = images.filter(
     (image) => !image.file.type.includes("video") && !image.processedFile
   );
+
+  const canResize =
+    pendingImages.length > 0 && !isProcessing && !isLoading && !isModelSwitching && !isResizing;
+
+  const handleOpenResize = async () => {
+    if (!canResize) return;
+
+    const first = pendingImages[0];
+    let size: ImageSize | null = null;
+    try {
+      size = await getImageSize(first.file);
+    } catch (err) {
+      console.error("Failed to read image dimensions:", err);
+    }
+
+    setResizeSourceSize(size);
+    setIsResizeOpen(true);
+  };
+
+  const handleApplyResize = async (width: number) => {
+    if (isResizing || pendingImages.length === 0) return;
+
+    setIsResizing(true);
+    setError(null);
+
+    // Snapshot the queue: each image is resized independently and keeps its id.
+    const targets = pendingImages;
+    let failed = 0;
+
+    for (const image of targets) {
+      try {
+        const resized = await resizeImageFile(image.file, width);
+        setImages(prev => prev.map(img =>
+          img.id === image.id
+            ? { ...img, file: resized.file, processedFile: undefined, status: "pending" }
+            : img
+        ));
+      } catch (err) {
+        console.error("Failed to resize image:", image.file.name, err);
+        failed += 1;
+      }
+    }
+
+    setIsResizing(false);
+    setIsResizeOpen(false);
+
+    if (failed > 0) {
+      setError({
+        message: failed === 1
+          ? "Failed to resize 1 image."
+          : `Failed to resize ${failed} images.`
+      });
+    }
+  };
 
   const handleProcess = async () => {
     if (isProcessing || pendingImages.length === 0) {
@@ -369,7 +428,7 @@ export default function App() {
                     </p>
                     <p className="text-sm text-gray-500">or click to select files</p>
                     <p className="text-xs text-gray-400">
-                      Images are queued until you click Remove Background.
+                      Images are queued until you resize them or remove the background.
                     </p>
                   </>
                 )}
@@ -380,15 +439,27 @@ export default function App() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-8 px-1">
                 <p className="text-sm text-gray-600">
                   {pendingImages.length > 0
-                    ? `${pendingImages.length} image${pendingImages.length === 1 ? "" : "s"} ready to process`
+                    ? `${pendingImages.length} image${pendingImages.length === 1 ? "" : "s"} in the queue`
                     : "All images processed"}
                 </p>
-                <button
-                  type="button"
-                  onClick={handleProcess}
-                  disabled={isProcessing || isLoading || isModelSwitching || pendingImages.length === 0}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
-                >
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    onClick={handleOpenResize}
+                    disabled={!canResize}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-5 py-3 font-semibold text-gray-700 shadow-sm transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400"
+                  >
+                    <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 9V5a1 1 0 011-1h4M15 4h4a1 1 0 011 1v4M20 15v4a1 1 0 01-1 1h-4M9 20H5a1 1 0 01-1-1v-4" />
+                    </svg>
+                    Resize
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleProcess}
+                    disabled={isProcessing || isLoading || isModelSwitching || isResizing || pendingImages.length === 0}
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
+                  >
                   {isProcessing ? (
                     <>
                       <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
@@ -407,7 +478,8 @@ export default function App() {
                       {pendingImages.length > 0 ? ` (${pendingImages.length})` : ""}
                     </>
                   )}
-                </button>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -439,6 +511,18 @@ export default function App() {
           </div>
         </div>
       </main>
+
+      <ResizeDialog
+        isOpen={isResizeOpen}
+        imageCount={pendingImages.length}
+        sourceSize={resizeSourceSize}
+        defaultWidth={resizeSourceSize ? Math.min(resizeSourceSize.width, 4096) : 1024}
+        isApplying={isResizing}
+        onClose={() => {
+          if (!isResizing) setIsResizeOpen(false);
+        }}
+        onApply={handleApplyResize}
+      />
     </div>
   );
 }
