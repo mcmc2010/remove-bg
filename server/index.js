@@ -15,10 +15,16 @@ import {
   runtimeInfo,
 } from "./rmbg.js";
 import { MAX_DIMENSION, listResizeKernels, resizeImage } from "./resize.js";
+import {
+  describeDevice,
+  getSystemInfo,
+  providerLabel,
+} from "./system-info.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, "..", "dist");
 const indexHtml = path.join(distDir, "index.html");
+const systemInfo = getSystemInfo();
 
 const app = new Koa();
 const router = new Router();
@@ -53,6 +59,7 @@ router.get("/api/health", (ctx) => {
     ok: true,
     models: listModels(),
     runtime: runtimeInfo(),
+    system: systemInfo,
     resize: {
       maxDimension: MAX_DIMENSION,
       kernels: listResizeKernels(),
@@ -202,8 +209,19 @@ const server = app.listen(port, host, () => {
       }
     }
   }
+  const providers = runtimeInfo().executionProviders;
+
+  console.log(`Platform: ${systemInfo.platform} ${systemInfo.arch} · Node ${systemInfo.node}`);
+  console.log(
+    `CPU: ${systemInfo.cpuModel} (${systemInfo.cores} cores, ${systemInfo.memoryGB} GB RAM)`
+  );
+  console.log(`GPU: ${systemInfo.gpus.length ? systemInfo.gpus.join(", ") : "not detected"}`);
+  console.log(`Device: ${describeDevice(providers, systemInfo)}`);
+  console.log(
+    `Bundled ORT providers: ${systemInfo.bundledProviders.join(", ") || "unknown"}`
+  );
+  console.log(`Execution providers: ${providers.map(providerLabel).join(" → ")}`);
   console.log(`Model root: ${runtimeInfo().modelRoot}`);
-  console.log(`Execution providers: ${runtimeInfo().executionProviders.join(", ")}`);
   console.log(
     `Resize: kernel=${process.env.RESIZE_KERNEL ?? "cubic"}, max=${MAX_DIMENSION}px`
   );

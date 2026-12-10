@@ -111,6 +111,20 @@ The production build is still served by Koa after `npm run build`.
 | `ORT_EP` | `coreml,cpu` on macOS, `cpu` elsewhere | Comma-separated execution providers |
 | `RESIZE_KERNEL` | `cubic` | sharp resize kernel: `nearest`, `linear`, `cubic`, `mitchell`, `lanczos2`, `lanczos3` |
 
+The server prints the platform, CPU/GPU, device, bundled ORT providers, active execution
+providers, model root, and resize kernel at startup. Example (Apple M1 Max):
+
+```
+Platform: darwin arm64 · Node v24.22.3
+CPU: Apple M1 Max (10 cores, 32 GB RAM)
+GPU: Apple M1 Max (Metal 3)
+Device: CoreML on Apple M1 Max (Metal 3) + CPU fallback
+Bundled ORT providers: cpu, webgpu, coreml
+Execution providers: CoreML → CPU
+Model root: /path/to/remove-bg/models
+Resize: kernel=cubic, max=4096px
+```
+
 Examples:
 
 ```bash
