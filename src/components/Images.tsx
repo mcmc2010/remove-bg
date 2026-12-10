@@ -69,11 +69,12 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
     return () => URL.revokeObjectURL(nextUrl);
   }, [image.processedFile]);
 
-  const isProcessing = !image.processedFile;
-  const previewUrl = isProcessing ? url : processedImageUrl || processedURL || url;
-  const previewAlt = isProcessing
-    ? `Original image ${image.file.name}`
-    : `Processed image ${image.file.name}`;
+  const isProcessing = image.status === "processing";
+  const isProcessed = Boolean(image.processedFile);
+  const previewUrl = isProcessed ? processedImageUrl || processedURL || url : url;
+  const previewAlt = isProcessed
+    ? `Processed image ${image.file.name}`
+    : `Original image ${image.file.name}`;
   const closeLightbox = useCallback(() => setIsLightboxOpen(false), []);
 
   const handleEditSave = (editedImageUrl: string) => {
@@ -91,7 +92,13 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
           className={`group relative block w-full overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
             isProcessing ? "cursor-wait" : "cursor-zoom-in"
           }`}
-          title={isProcessing ? "Processing image..." : "Click to enlarge"}
+          title={
+            isProcessing
+              ? "Processing image..."
+              : isProcessed
+                ? "Click to enlarge"
+                : "Click to preview original"
+          }
           aria-label={
             isProcessing ? `Processing image ${image.file.name}` : previewAlt
           }
@@ -110,13 +117,28 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
                 </div>
               </div>
             </div>
-          ) : (
+          ) : isProcessed ? (
             <div className="w-full aspect-square bg-checkered">
               <img
                 className="w-full h-full object-cover transition-opacity duration-200"
                 src={processedImageUrl || processedURL}
                 alt={`Processed image ${image.id}`}
               />
+            </div>
+          ) : (
+            <div className="relative w-full aspect-square">
+              <img
+                className="w-full h-full object-cover transition-opacity duration-200"
+                src={url}
+                alt={`Original image ${image.id}`}
+              />
+              <span
+                className={`pointer-events-none absolute left-2 top-2 rounded-full px-2.5 py-1 text-xs font-medium text-white ${
+                  image.status === "error" ? "bg-red-600/90" : "bg-black/55 backdrop-blur-sm"
+                }`}
+              >
+                {image.status === "error" ? "Processing failed" : "Ready"}
+              </span>
             </div>
           )}
           {!isProcessing && (
@@ -153,27 +175,31 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
               </svg>
               <span className="text-sm text-gray-700">Delete</span>
             </button>
-            <button
-              onClick={() => setIsEditModalOpen(true)}
-              className="flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 rounded-md hover:bg-gray-50 transition-colors"
-              title="Edit"
-            >
-              <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-              </svg>
-              <span className="text-sm text-gray-700">Edit</span>
-            </button>
-            <a
-              href={processedImageUrl || processedURL}
-              download={`processed-${image.id}.png`}
-              className="flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 rounded-md hover:bg-gray-50 transition-colors"
-              title="Download"
-            >
-              <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-              </svg>
-              <span className="text-sm text-gray-700">Download</span>
-            </a>
+            {isProcessed && (
+              <>
+                <button
+                  onClick={() => setIsEditModalOpen(true)}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 rounded-md hover:bg-gray-50 transition-colors"
+                  title="Edit"
+                >
+                  <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                  </svg>
+                  <span className="text-sm text-gray-700">Edit</span>
+                </button>
+                <a
+                  href={processedImageUrl || processedURL}
+                  download={`processed-${image.id}.png`}
+                  className="flex items-center gap-1 px-3 py-1.5 bg-white border border-gray-200 rounded-md hover:bg-gray-50 transition-colors"
+                  title="Download"
+                >
+                  <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                  <span className="text-sm text-gray-700">Download</span>
+                </a>
+              </>
+            )}
           </div>
         </div>
       )}

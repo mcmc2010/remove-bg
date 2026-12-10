@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useDropzone } from "react-dropzone";
 import { Images } from "./components/Images";
 import { processImages, initializeModel, getModelInfo } from "../lib/process";
@@ -7,10 +7,13 @@ interface AppError {
   message: string;
 }
 
+export type ImageStatus = "pending" | "processing" | "done" | "error";
+
 export interface ImageFile {
   id: number;
   file: File;
   processedFile?: File;
+  status?: ImageStatus;
 }
 
 // Sample images from Unsplash
@@ -37,7 +40,11 @@ export default function App() {
   const [isIOS, setIsIOS] = useState(false);
   const [currentModel, setCurrentModel] = useState<'briaai/RMBG-1.4' | 'Xenova/modnet'>('briaai/RMBG-1.4');
   const [isModelSwitching, setIsModelSwitching] = useState(false);
+  const [isModelReady, setIsModelReady] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingProgress, setProcessingProgress] = useState<{ done: number; total: number } | null>(null);
   const [images, setImages] = useState<ImageFile[]>([]);
+  const nextImageId = useRef(0);
 
   useEffect(() => {
     if (isMobileSafari()) {
@@ -53,6 +60,9 @@ export default function App() {
   }, []);
 
   const handleModelChange = async (event: React.ChangeEvent<HTMLSelectElement>) => {
+    if (isProcessing) {
+      return;
+    }
     const newModel = event.target.value as typeof currentModel;
     setIsModelSwitching(true);
     setError(null);
@@ -61,66 +71,103 @@ export default function App() {
       if (!initialized) {
         throw new Error("Failed to initialize new model");
       }
-      setCurrentModel(newModel);
+      // The requested model may have fallen back to RMBG-1.4.
+      const { currentModelId, isWebGPUSupported } = getModelInfo();
+      setCurrentModel(currentModelId === 'Xenova/modnet' ? 'Xenova/modnet' : 'briaai/RMBG-1.4');
+      setIsWebGPU(isWebGPUSupported);
+      setIsModelReady(true);
     } catch (err) {
-      if (err instanceof Error && err.message.includes("Falling back")) {
-        setCurrentModel('briaai/RMBG-1.4');
-      } else {
-        setError({
-          message: err instanceof Error ? err.message : "Failed to switch models"
-        });
-      }
+      setError({
+        message: err instanceof Error ? err.message : "Failed to switch models"
+      });
     } finally {
       setIsModelSwitching(false);
     }
   };
 
-  const onDrop = useCallback(async (acceptedFiles: File[]) => {
-    const newImages = acceptedFiles.map((file, index) => ({
-      id: Date.now() + index,
+  // Adding files only queues them. Processing starts when the user clicks
+  // the "Remove Background" button.
+  const addFiles = useCallback((acceptedFiles: File[]) => {
+    if (acceptedFiles.length === 0) {
+      return;
+    }
+    const newImages = acceptedFiles.map((file) => ({
+      id: Date.now() + nextImageId.current++,
       file,
-      processedFile: undefined
+      processedFile: undefined,
+      status: "pending" as const,
     }));
     setImages(prev => [...prev, ...newImages]);
-    
-    // Initialize model if this is the first image
-    if (images.length === 0) {
+    setError(null);
+  }, []);
+
+  const pendingImages = images.filter(
+    (image) => !image.file.type.includes("video") && !image.processedFile
+  );
+
+  const handleProcess = async () => {
+    if (isProcessing || pendingImages.length === 0) {
+      return;
+    }
+
+    setError(null);
+
+    if (!isModelReady) {
       setIsLoading(true);
-      setError(null);
       try {
-        const initialized = await initializeModel();
+        const initialized = await initializeModel(currentModel);
         if (!initialized) {
           throw new Error("Failed to initialize background removal model");
         }
-        // Update WebGPU support status after model initialization
-        const { isWebGPUSupported } = getModelInfo();
+        const { currentModelId, isWebGPUSupported } = getModelInfo();
+        setCurrentModel(currentModelId === 'Xenova/modnet' ? 'Xenova/modnet' : 'briaai/RMBG-1.4');
         setIsWebGPU(isWebGPUSupported);
+        setIsModelReady(true);
       } catch (err) {
         setError({
           message: err instanceof Error ? err.message : "An unknown error occurred"
         });
-        setImages([]); // Clear the newly added images if model fails to load
         setIsLoading(false);
         return;
       }
       setIsLoading(false);
     }
-    
-    for (const image of newImages) {
+
+    setIsProcessing(true);
+    setProcessingProgress({ done: 0, total: pendingImages.length });
+
+    for (let i = 0; i < pendingImages.length; i++) {
+      const image = pendingImages[i];
+      setImages(prev => prev.map(img =>
+        img.id === image.id ? { ...img, status: "processing" as const } : img
+      ));
+
       try {
         const result = await processImages([image.file]);
         if (result && result.length > 0) {
           setImages(prev => prev.map(img =>
             img.id === image.id
-              ? { ...img, processedFile: result[0] }
+              ? { ...img, processedFile: result[0], status: "done" as const }
               : img
+          ));
+        } else {
+          setImages(prev => prev.map(img =>
+            img.id === image.id ? { ...img, status: "error" as const } : img
           ));
         }
       } catch (error) {
         console.error('Error processing image:', error);
+        setImages(prev => prev.map(img =>
+          img.id === image.id ? { ...img, status: "error" as const } : img
+        ));
       }
+
+      setProcessingProgress({ done: i + 1, total: pendingImages.length });
     }
-  }, [images.length]);
+
+    setIsProcessing(false);
+    setProcessingProgress(null);
+  };
 
 
   const handlePaste = async (event: React.ClipboardEvent) => {
@@ -135,7 +182,7 @@ export default function App() {
       }
     }
     if (imageFiles.length > 0) {
-      onDrop(imageFiles);
+      addFiles(imageFiles);
     }
   };  
 
@@ -144,7 +191,7 @@ export default function App() {
       const response = await fetch(url);
       const blob = await response.blob();
       const file = new File([blob], 'sample-image.jpg', { type: 'image/jpeg' });
-      onDrop([file]);
+      addFiles([file]);
     } catch (error) {
       console.error('Error loading sample image:', error);
     }
@@ -157,10 +204,11 @@ export default function App() {
     isDragAccept,
     isDragReject,
   } = useDropzone({
-    onDrop,
+    onDrop: addFiles,
     accept: {
       "image/*": [".jpeg", ".jpg", ".png", ".mp4"],
     },
+    disabled: isLoading || isModelSwitching,
   });
 
   // Remove the full screen error and loading states
@@ -180,7 +228,7 @@ export default function App() {
                   value={currentModel}
                   onChange={handleModelChange}
                   className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isLoading || isModelSwitching}
+                  disabled={isLoading || isModelSwitching || isProcessing}
                   title={
                     isWebGPU
                       ? undefined
@@ -217,7 +265,7 @@ export default function App() {
                 * 100% Automatically and Free
               </p>
               <p className="text-gray-500">
-                Upload your image and let our AI remove the background instantly. Perfect for professional photos, product images, and more.
+                Add your images to the queue, then click Remove Background. Perfect for professional photos, product images, and more.
               </p>
               <p className="text-sm text-gray-300 mt-4">
                 Built with love by Addy Osmani using Transformers.js
@@ -273,10 +321,48 @@ export default function App() {
                         : "Drag and drop images here"}
                     </p>
                     <p className="text-sm text-gray-500">or click to select files</p>
+                    <p className="text-xs text-gray-400">
+                      Images are queued until you click Remove Background.
+                    </p>
                   </>
                 )}
               </div>
             </div>
+
+            {images.length > 0 && (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-8 px-1">
+                <p className="text-sm text-gray-600">
+                  {pendingImages.length > 0
+                    ? `${pendingImages.length} image${pendingImages.length === 1 ? "" : "s"} ready to process`
+                    : "All images processed"}
+                </p>
+                <button
+                  type="button"
+                  onClick={handleProcess}
+                  disabled={isProcessing || isLoading || isModelSwitching || pendingImages.length === 0}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
+                >
+                  {isProcessing ? (
+                    <>
+                      <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"></span>
+                      Processing
+                      {processingProgress
+                        ? ` ${processingProgress.done + 1} / ${processingProgress.total}`
+                        : ""}
+                      ...
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+                      </svg>
+                      Remove Background
+                      {pendingImages.length > 0 ? ` (${pendingImages.length})` : ""}
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
 
             {images.length === 0 && (
               <div className="bg-white rounded-lg p-6 shadow-sm">

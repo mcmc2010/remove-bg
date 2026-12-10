@@ -32,11 +32,11 @@ Both implementations use Transformers.js to run the machine learning models dire
 
 ## How It Works
 
-1. **File Selection**: Upload any image file
+1. **File Selection**: Add images to the processing queue
 2. **Model Selection**: 
    - By default, uses RMBG-1.4 for maximum compatibility
    - If WebGPU is available, offers option to switch to MODNet
-3. **Background Removal**: The selected ML model processes your media, creating an alpha mask
+3. **Background Removal**: Click **Remove Background** to run the selected ML model and create alpha masks
 4. **Customization**: Choose a custom background color, image or keep transparency
 5. **Export**: Download your processed media with either transparent or colored background
 

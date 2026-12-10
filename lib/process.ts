@@ -204,7 +204,6 @@ export async function initializeModel(forceModelId?: string): Promise<boolean> {
       throw new Error("Failed to initialize model or processor");
     }
     
-    state.currentModelId = selectedModelId;
     return true;
   } catch (error) {
     console.error("Error initializing model:", error);
