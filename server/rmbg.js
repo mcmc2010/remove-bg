@@ -169,18 +169,28 @@ async function runModel(inputBuffer, modelId) {
     .raw()
     .toBuffer({ resolveWithObject: true });
 
-  const { data: alpha } = await sharp(maskBytes, {
+  const { data: alpha, info: alphaInfo } = await sharp(maskBytes, {
     raw: { width: maskWidth, height: maskHeight, channels: 1 },
   })
     .resize(outputInfo.width, outputInfo.height, {
       fit: "fill",
       kernel: "cubic",
     })
+    // Keep the mask single-channel; sharp would otherwise promote raw output
+    // to 3-channel sRGB, which breaks the alpha indexing below.
+    .toColourspace("b-w")
     .raw()
     .toBuffer({ resolveWithObject: true });
 
+  const pixelCount = outputInfo.width * outputInfo.height;
+  if (alphaInfo.channels !== 1 || alpha.length !== pixelCount) {
+    throw new Error(
+      `Unexpected alpha mask buffer: ${alphaInfo.channels} channel(s), ${alpha.length} bytes`
+    );
+  }
+
   const pixels = Buffer.from(rgba);
-  for (let i = 0; i < alpha.length; i += 1) {
+  for (let i = 0; i < pixelCount; i += 1) {
     pixels[i * 4 + 3] = alpha[i];
   }
 
