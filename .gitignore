@@ -25,6 +25,7 @@ dist-ssr
 
 # Local model assets
 public/models/
+server/models/
 
 # Python
 __pycache__/

@@ -1,60 +1,63 @@
-# Image Background Remover in the browser 
+# Local Image Background Remover
 
-A powerful React + Vite application that removes backgrounds from images directly in your browser. This app leverages machine learning models through Transformers.js to process media locally, ensuring your files never leave your device.
+A React + Vite frontend with a local Node/Koa backend for background removal. Images are
+processed by ONNX Runtime on your own machine or LAN server; the browser is only the UI and
+never downloads model weights or runs WebGPU/WASM inference.
 
 ## Features
 
-- 🎯 Background removal for images with an explicit start button
+- 🎯 Background removal with RMBG-1.4, RMBG-2.0, or MODNet
 - 📐 Resize queued images to a custom width (aspect ratio preserved, 4K max)
 - 📏 Ready badges show each queued image's dimensions
-- 🎨 Custom background color and image selection
-- 💾 Download options for both transparent and colored backgrounds
-- 🔍 Click any result to open a full-screen preview with zoom and drag-to-pan
-- 🏃‍♂️ Local processing - no server uploads needed
-- 🔒 Privacy-focused - all processing happens in your browser
-- ⚡ Optional WebGPU acceleration for supported browsers
-- 🧪 Experimental RMBG-2.0 option (desktop WebGPU; requires local fp16 weights)
-- 📦 Self-hosted models and ONNX Runtime - no model downloads at runtime
-- 📱 Quantized model on mobile devices
+- 🎨 Custom background color and image selection while editing
+- 💾 Download transparent or edited PNGs
+- 🔍 Full-screen preview with zoom, drag-to-pan, and a checkerboard for transparency
+- 🖥️ All inference runs on the local Node server
+- 📦 No model or ONNX Runtime downloads in the browser
+- 🌐 One process serves both the built frontend and the API
+- 🔒 Images stay on your machine or trusted LAN
 
-## Technical Implementation
+## Architecture
 
-The app implements a cross-browser approach to background removal with optional WebGPU acceleration:
+```
+Browser (React UI)
+        │  POST /api/remove-background
+        ▼
+Koa server (Node)
+        ├── formidable  → temporary upload
+        ├── sharp       → resize / normalize / apply alpha
+        └── onnxruntime-node
+              ├── CoreML (macOS)
+              ├── CUDA (Linux GPU, opt-in)
+              └── CPU fallback
+```
 
-### Default Implementation (All Browsers)
-- Uses [RMBG-1.4](https://huggingface.co/briaai/RMBG-1.4), a robust background removal model
-- Desktop loads the full-precision model; mobile and iOS load the quantized model
-- Processes images efficiently using WebAssembly
-
-### Optional WebGPU Acceleration
-- For browsers with WebGPU support, offers [MODNet](https://huggingface.co/Xenova/modnet) as an alternative
-- Can be enabled through a dropdown when WebGPU is available
-- Leverages GPU acceleration for potentially faster processing
-
-### Experimental: RMBG-2.0
-- [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) can be selected when its fp16 weights are installed locally and WebGPU supports `shader-f16`
-- Higher quality edges, but much larger and heavier; it currently hits browser memory limits on some devices
-- See [docs/rmbg-2.0.md](docs/rmbg-2.0.md) for the validation status and known blockers
-
-These implementations use Transformers.js to run the machine learning models directly in the browser, eliminating the need for server-side processing. The model files and the ONNX Runtime WASM are served from this app; remote model downloads are disabled at runtime.
+The frontend is built into `dist/`; Koa serves it as static files and exposes the API under
+`/api`. RMBG-2.0's browser limitations (shape metadata, WebGPU storage-buffer limits, and the
+~4 GB WebAssembly memory budget) do not apply to the native backend.
 
 ## How It Works
 
-1. **Add images**: drag and drop, pick files, or paste from the clipboard. Images are queued; processing does not start automatically. Each queued card shows `Ready · W × H`.
-2. **Resize (optional)**: click **Resize**, enter a width, and the height is calculated proportionally. The longest side is capped at 4096 px. Resizing is independent from background removal.
-3. **Model Selection**:
-   - By default, uses RMBG-1.4 for maximum compatibility
-   - If WebGPU is available, offers MODNet
-   - RMBG-2.0 is available as an experimental option when its local fp16 weights are installed
-4. **Background Removal**: click **Remove Background** to run the selected model on all queued images and create alpha masks
-5. **Customization**: Choose a custom background color, image or keep transparency
-6. **Export**: Download your processed media with either transparent or colored background
+1. **Add images**: drag and drop, pick files, or paste from the clipboard. Images are queued;
+   nothing starts automatically. Each queued card shows `Ready · W × H`.
+2. **Resize (optional)**: click **Resize**, enter a width, and the height is calculated
+   proportionally. The longest side is capped at 4096 px. Resizing is independent from
+   background removal.
+3. **Model Selection**: choose RMBG-1.4 (fast), RMBG-2.0 (high quality), or MODNet
+   (portraits). Only models installed on the server are selectable.
+4. **Background Removal**: click **Remove Background** to send all queued images to the local
+   server and create transparent PNGs.
+5. **Customization**: choose a background color, image, or keep transparency.
+6. **Export**: download the processed result.
 
 ## Getting Started
 
+Requires Node.js 20+ (tested on Node 24) and Python 3 for the model downloader.
+
 1. Clone the repository:
 ```bash
-git clone https://github.com/addyosmani/bg-remove.git
+git clone https://github.com/mcmc2010/remove-bg.git
+cd remove-bg
 ```
 
 2. Install dependencies:
@@ -62,52 +65,105 @@ git clone https://github.com/addyosmani/bg-remove.git
 npm install
 ```
 
-3. Download the model files (one-time, ~244 MB):
+3. Download the model files into `server/models` (one-time, ~244 MB):
 ```bash
 python3 scripts/download_models.py
 ```
-The script only uses the Python standard library. Files that already exist are skipped, interrupted downloads resume from a `.part` file, and `HF_ENDPOINT=https://hf-mirror.com` can be used in regions where Hugging Face is slow.
+The script uses only the Python standard library. Existing files are skipped, interrupted
+downloads resume from a `.part` file, and `HF_ENDPOINT=https://hf-mirror.com` can be used where
+Hugging Face is slow.
 
 To also fetch the optional RMBG-2.0 fp16 model (~490 MB):
 ```bash
 python3 scripts/download_models.py --model briaai/RMBG-2.0
 ```
 
-4. Start the development server:
+4. Build the frontend and start the server:
 ```bash
-npm run dev
+npm start
 ```
 
-### Local assets
+5. Open the URL printed by the server:
+```
+http://localhost:8787
+LAN: http://<your-ip>:8787
+```
 
-- `public/models/` - model weights downloaded by the script above (ignored by git)
-- `public/ort/` - ONNX Runtime WASM files, committed so the app works without fetching a runtime at startup. These must match the `onnxruntime-web` version pinned in `package.json`; the app adds the version to the asset URL so stale files are not reused.
+### Development
 
-## Browser Support
+Run the API and Vite separately:
 
-- **Default Experience**: All modern browsers (Chrome, Firefox, Safari, Edge)
-- **Optional WebGPU**: Available in browsers with WebGPU support (recent Chrome, Edge, and Safari)
+```bash
+npm run server   # Koa on :8787
+npm run dev      # Vite on :5173, proxies /api to :8787
+```
 
-## Roadmap
+The production build is still served by Koa after `npm run build`.
 
-- [ ] Finish [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) as an optional high-quality desktop model. It is wired up as an experimental option, but the official fp16 export needs shape-metadata cleanup and wide Concat/Split graph surgery, and the browser's ~4 GB WASM memory limit is still a blocker. See [docs/rmbg-2.0.md](docs/rmbg-2.0.md).
-- [ ] Move background removal to a Web Worker. The current WebGPU-compatible setup runs RMBG-1.4 on the main thread; a worker would keep the UI responsive while preserving model switching.
+## Server Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8787` | HTTP port |
+| `HOST` | `0.0.0.0` | Bind address; use `127.0.0.1` for this machine only |
+| `MODEL_ROOT` | `server/models` | Directory containing model folders |
+| `ORT_EP` | `coreml,cpu` on macOS, `cpu` elsewhere | Comma-separated execution providers |
+
+Examples:
+
+```bash
+# macOS (CoreML)
+npm run server
+
+# Linux CPU
+npm run server
+
+# Linux with a CUDA-enabled onnxruntime-node build
+ORT_EP=cuda,cpu npm run server
+
+# This machine only
+HOST=127.0.0.1 npm run server
+```
+
+The server prints the model root and active execution providers at startup. `GET /api/health`
+returns the installed models and runtime information.
+
+## Model Files
+
+- `server/models/<org>/<model>/...` - model weights (ignored by git)
+- RMBG-1.4 is ~168 MB fp32; RMBG-2.0 is ~490 MB fp16; MODNet is ~25 MB
+- The browser bundle contains no model weights and no ONNX Runtime Web assets
+
+## Privacy and Deployment
+
+- Inference runs on the machine that runs Koa; images are sent only to that server.
+- Uploaded files are written to a temporary path by `formidable` and deleted after processing.
+- The server has no authentication and is intended for a local machine or trusted LAN.
+  Do not expose it to the public internet without a reverse proxy, auth, rate limiting, and
+  upload limits.
+- RMBG-2.0 is CC BY-NC 4.0 (non-commercial). Running it on a server does not change the terms.
 
 ## Technical Stack
 
-- React + Vite for the frontend framework
-- Transformers.js for ML model inference
-- ONNX Runtime Web for WASM and WebGPU execution
-- Canvas 2D and `createImageBitmap` for high-quality, aspect-preserving resizing
-- RMBG-1.4 as the default cross-browser model
-- Optional WebGPU acceleration with MODNet
-- IndexedDB (via Dexie.js) for local file management
-- TailwindCSS for styling
+- React + Vite + TailwindCSS
+- Koa, `@koa/router`, `koa-static`, and `formidable`
+- `onnxruntime-node` with CoreML / CUDA / CPU execution providers
+- `sharp` for decoding, resizing, normalization, and alpha compositing
+- Transformers.js `AutoProcessor` (server-side) for model-compatible preprocessing
+- Canvas 2D and `createImageBitmap` for client-side image resizing
+
+## Roadmap
+
+- [ ] Replace the serial inference queue with a small job queue and progress UI
+- [ ] Add optional access control for larger LAN deployments
+- [ ] Benchmark CUDA/TensorRT on Linux and document recommended GPUs
 
 ## Credits
 
-Based on the [WebGPU background removal demo](https://github.com/huggingface/transformers.js-examples/tree/main/remove-background-webgpu) by [@xenova](https://github.com/xenova)
+Based on the [WebGPU background removal demo](https://github.com/huggingface/transformers.js-examples/tree/main/remove-background-webgpu)
+by [@xenova](https://github.com/xenova).
 
 ## License
 
-MIT License - feel free to use this in your own projects!
+MIT License - feel free to use this in your own projects. Model licenses are separate:
+RMBG-1.4 and RMBG-2.0 are non-commercial (CC BY-NC 4.0).

@@ -2,8 +2,11 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useDropzone } from "react-dropzone";
 import { Images } from "./components/Images";
 import { ResizeDialog } from "./components/ResizeDialog";
-import { processImages, initializeModel, getModelInfo, detectHighQualitySupport } from "../lib/process";
-import type { ModelId } from "../lib/process";
+import {
+  fetchServerHealth,
+  removeBackgroundOnServer,
+  type ServerModel,
+} from "../lib/api";
 import { getImageSize, resizeImageFile, type ImageSize } from "../lib/resize";
 
 interface AppError {
@@ -19,39 +22,11 @@ export interface ImageFile {
   status?: ImageStatus;
 }
 
-// Sample images from Unsplash
-const sampleImages = [
-  "https://images.unsplash.com/photo-1601233749202-95d04d5b3c00?q=80&w=2938&auto=format&fit=crop&ixlib=rb-4.0.3",
-  "https://images.unsplash.com/photo-1513013156887-d2bf241c8c82?q=80&w=2970&auto=format&fit=crop&ixlib=rb-4.0.3",
-  "https://images.unsplash.com/photo-1643490745745-e8ca9a3a1c90?q=80&w=2874&auto=format&fit=crop&ixlib=rb-4.0.3",
-  "https://images.unsplash.com/photo-1574158622682-e40e69881006?q=80&w=2333&auto=format&fit=crop&ixlib=rb-4.0.3"
-];
-
-// Check if the user is on mobile Safari
-const isMobileSafari = () => {
-  const ua = window.navigator.userAgent;
-  const iOS = !!ua.match(/iPad/i) || !!ua.match(/iPhone/i);
-  const webkit = !!ua.match(/WebKit/i);
-  const iOSSafari = iOS && webkit && !ua.match(/CriOS/i) && !ua.match(/OPiOS/i) && !ua.match(/FxiOS/i);
-  return iOSSafari && 'ontouchend' in document;
-};
-
-// The initialize helper may fall back to RMBG-1.4, so normalize the ID.
-const toModelId = (id: string): ModelId => {
-  if (id === 'Xenova/modnet') return 'Xenova/modnet';
-  if (id === 'briaai/RMBG-2.0') return 'briaai/RMBG-2.0';
-  return 'briaai/RMBG-1.4';
-};
-
 export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<AppError | null>(null);
-  const [isWebGPU, setIsWebGPU] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isHighQualitySupported, setIsHighQualitySupported] = useState(false);
-  const [currentModel, setCurrentModel] = useState<ModelId>('briaai/RMBG-1.4');
-  const [isModelSwitching, setIsModelSwitching] = useState(false);
-  const [isModelReady, setIsModelReady] = useState(false);
+  const [currentModel, setCurrentModel] = useState("");
+  const [serverModels, setServerModels] = useState<ServerModel[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState<{ done: number; total: number } | null>(null);
   const [isResizeOpen, setIsResizeOpen] = useState(false);
@@ -60,61 +35,52 @@ export default function App() {
   const [images, setImages] = useState<ImageFile[]>([]);
   const nextImageId = useRef(0);
 
-  useEffect(() => {
-    if (isMobileSafari()) {
-      window.location.href = 'https://bg-mobile.addy.ie';
-      return;
-    }
-
-    // Only check iOS on load since that won't change
-    const { isIOS: isIOSDevice, isWebGPUSupported } = getModelInfo();
-    setIsIOS(isIOSDevice);
-    setIsWebGPU(isWebGPUSupported);
-    setIsLoading(false);
-
-    // RMBG-2.0 needs WebGPU + local fp16 weights; probe once on mount.
-    let cancelled = false;
-    detectHighQualitySupport().then((supported) => {
-      if (!cancelled) {
-        setIsHighQualitySupported(supported);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const handleModelChange = async (event: React.ChangeEvent<HTMLSelectElement>) => {
-    if (isProcessing) {
-      return;
-    }
-    const newModel = event.target.value as ModelId;
-    setIsModelSwitching(true);
+  const loadServer = useCallback(async () => {
+    setIsLoading(true);
     setError(null);
+
     try {
-      const initialized = await initializeModel(newModel);
-      if (!initialized) {
-        throw new Error("Failed to initialize new model");
+      const health = await fetchServerHealth();
+      const available = health.models.filter((model) => model.available);
+
+      setServerModels(health.models);
+      setCurrentModel((previous) => {
+        if (available.some((model) => model.id === previous)) {
+          return previous;
+        }
+        return (
+          available.find((model) => model.id === "briaai/RMBG-1.4")?.id ??
+          available[0]?.id ??
+          ""
+        );
+      });
+
+      if (available.length === 0) {
+        setError({ message: "No models are installed on the server." });
       }
-      // The requested model may have fallen back to RMBG-1.4.
-      const { currentModelId, isWebGPUSupported, isHighQualitySupported: highQuality } = getModelInfo();
-      setCurrentModel(toModelId(currentModelId));
-      setIsWebGPU(isWebGPUSupported);
-      setIsHighQualitySupported(highQuality);
-      setIsModelReady(true);
     } catch (err) {
-      // Keep the UI in sync with whichever model is actually loaded.
-      const info = getModelInfo();
-      setCurrentModel(toModelId(info.currentModelId));
-      setIsModelReady(info.hasModel);
+      setServerModels([]);
       setError({
-        message: err instanceof Error ? err.message : "Failed to switch models"
+        message:
+          err instanceof Error
+            ? err.message
+            : "Cannot reach the local server. Start it with `npm run server`.",
       });
     } finally {
-      setIsModelSwitching(false);
+      setIsLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    void loadServer();
+  }, [loadServer]);
+
+  const handleModelChange = (event: React.ChangeEvent<HTMLSelectElement>) => {
+    if (isProcessing) return;
+    setCurrentModel(event.target.value);
+    setError(null);
   };
+
 
   // Adding files only queues them. Processing starts when the user clicks
   // the "Remove Background" button.
@@ -137,7 +103,7 @@ export default function App() {
   );
 
   const canResize =
-    pendingImages.length > 0 && !isProcessing && !isLoading && !isModelSwitching && !isResizing;
+    pendingImages.length > 0 && !isProcessing && !isLoading && !isResizing;
 
   const handleOpenResize = async () => {
     if (!canResize) return;
@@ -195,33 +161,12 @@ export default function App() {
       return;
     }
 
-    setError(null);
-
-    if (!isModelReady) {
-      setIsLoading(true);
-      try {
-        const initialized = await initializeModel(currentModel);
-        if (!initialized) {
-          throw new Error("Failed to initialize background removal model");
-        }
-        const { currentModelId, isWebGPUSupported, isHighQualitySupported: highQuality } = getModelInfo();
-        setCurrentModel(toModelId(currentModelId));
-        setIsWebGPU(isWebGPUSupported);
-        setIsHighQualitySupported(highQuality);
-        setIsModelReady(true);
-      } catch (err) {
-        const info = getModelInfo();
-        setCurrentModel(toModelId(info.currentModelId));
-        setIsModelReady(info.hasModel);
-        setError({
-          message: err instanceof Error ? err.message : "An unknown error occurred"
-        });
-        setIsLoading(false);
-        return;
-      }
-      setIsLoading(false);
+    if (!currentModel) {
+      setError({ message: "Select a model before processing." });
+      return;
     }
 
+    setError(null);
     setIsProcessing(true);
     setProcessingProgress({ done: 0, total: pendingImages.length });
 
@@ -232,20 +177,17 @@ export default function App() {
       ));
 
       try {
-        const result = await processImages([image.file]);
-        if (result && result.length > 0) {
-          setImages(prev => prev.map(img =>
-            img.id === image.id
-              ? { ...img, processedFile: result[0], status: "done" as const }
-              : img
-          ));
-        } else {
-          setImages(prev => prev.map(img =>
-            img.id === image.id ? { ...img, status: "error" as const } : img
-          ));
-        }
-      } catch (error) {
-        console.error('Error processing image:', error);
+        const result = await removeBackgroundOnServer(image.file, currentModel);
+        setImages(prev => prev.map(img =>
+          img.id === image.id
+            ? { ...img, processedFile: result, status: "done" as const }
+            : img
+        ));
+      } catch (err) {
+        console.error("Error processing image:", err);
+        setError({
+          message: err instanceof Error ? err.message : "Failed to process the image."
+        });
         setImages(prev => prev.map(img =>
           img.id === image.id ? { ...img, status: "error" as const } : img
         ));
@@ -275,17 +217,6 @@ export default function App() {
     }
   };  
 
-  const handleSampleImageClick = async (url: string) => {
-    try {
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const file = new File([blob], 'sample-image.jpg', { type: 'image/jpeg' });
-      addFiles([file]);
-    } catch (error) {
-      console.error('Error loading sample image:', error);
-    }
-  };
-
   const {
     getRootProps,
     getInputProps,
@@ -297,7 +228,7 @@ export default function App() {
     accept: {
       "image/*": [".jpeg", ".jpg", ".png", ".mp4"],
     },
-    disabled: isLoading || isModelSwitching,
+    disabled: isLoading,
   });
 
   // Remove the full screen error and loading states
@@ -310,50 +241,35 @@ export default function App() {
             <h1 className="text-2xl font-bold text-gray-800">
               RMBG
             </h1>
-            {!isIOS && (
-              <div className="flex items-center gap-4">
-                <span className="text-gray-600">Model:</span>
-                <select
-                  value={currentModel}
-                  onChange={handleModelChange}
-                  className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={isLoading || isModelSwitching || isProcessing}
-                  title={
-                    isWebGPU
-                      ? undefined
-                      : "WebGPU is not available in this browser"
-                  }
-                >
-                  <option value="briaai/RMBG-1.4">RMBG-1.4 (Cross-browser)</option>
-                  <option
-                    value="briaai/RMBG-2.0"
-                    disabled={!isWebGPU || !isHighQualitySupported}
-                    title={
-                      !isWebGPU
-                        ? "RMBG-2.0 requires WebGPU with fp16 support"
-                        : !isHighQualitySupported
-                          ? "RMBG-2.0 weights are not installed. Run: python3 scripts/download_models.py --model briaai/RMBG-2.0"
-                          : "Experimental: higher quality edges, but needs a large amount of GPU/WASM memory and may fail on some devices"
-                    }
-                  >
-                    {!isWebGPU
-                      ? "RMBG-2.0 (WebGPU - unavailable)"
-                      : !isHighQualitySupported
-                        ? "RMBG-2.0 (weights not installed)"
-                        : "RMBG-2.0 (Experimental)"}
-                  </option>
-                  <option value="Xenova/modnet" disabled={!isWebGPU}>
-                    MODNet (WebGPU{isWebGPU ? "" : " - unavailable"})
-                  </option>
-                </select>
-              </div>
-            )}
+            <div className="flex items-center gap-4">
+              <span className="text-gray-600">Model:</span>
+              <select
+                value={currentModel}
+                onChange={handleModelChange}
+                className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={isLoading || isProcessing}
+              >
+                {serverModels.length === 0 ? (
+                  <option value="">No models available</option>
+                ) : (
+                  <>
+                    {!currentModel && <option value="">Select a model</option>}
+                    {serverModels.map((model) => (
+                      <option
+                        key={model.id}
+                        value={model.id}
+                        disabled={!model.available}
+                        title={model.description}
+                      >
+                        {model.label}
+                        {model.available ? "" : " (not installed)"}
+                      </option>
+                    ))}
+                  </>
+                )}
+              </select>
+            </div>
           </div>
-          {isIOS && (
-            <p className="text-sm text-gray-500 mt-2">
-              Using optimized iOS background removal
-            </p>
-          )}
         </div>
       </nav>
 
@@ -371,10 +287,10 @@ export default function App() {
                 * 100% Automatically and Free
               </p>
               <p className="text-gray-500">
-                Add your images to the queue, then click Remove Background. Perfect for professional photos, product images, and more.
+                Add your images to the queue, then click Remove Background. All processing runs on your local server; images never leave your network.
               </p>
               <p className="text-sm text-gray-300 mt-4">
-                Built with love by Addy Osmani using Transformers.js
+                Runs locally with Koa + ONNX Runtime
               </p>
             </div>
           )}
@@ -386,16 +302,16 @@ export default function App() {
                 ${isDragAccept ? "border-green-500 bg-green-50" : ""}
                 ${isDragReject ? "border-red-500 bg-red-50" : ""}
                 ${isDragActive ? "border-blue-500 bg-blue-50" : "border-gray-300 hover:border-blue-500 hover:bg-blue-50"}
-                ${isLoading || isModelSwitching ? "cursor-not-allowed" : ""}
+                ${isLoading ? "cursor-not-allowed" : ""}
               `}
             >
-              <input {...getInputProps()} className="hidden" disabled={isLoading || isModelSwitching} />
+              <input {...getInputProps()} className="hidden" disabled={isLoading} />
               <div className="flex flex-col items-center gap-2">
-                {isLoading || isModelSwitching ? (
+                {isLoading ? (
                   <>
                     <div className="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600 mb-2"></div>
                     <p className="text-lg text-gray-600">
-                      {isModelSwitching ? 'Switching models...' : 'Loading background removal model...'}
+                      Connecting to the local server...
                     </p>
                   </>
                 ) : error ? (
@@ -404,17 +320,15 @@ export default function App() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                     </svg>
                     <p className="text-lg text-red-600 font-medium mb-2">{error.message}</p>
-                    {currentModel === 'Xenova/modnet' && (
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleModelChange({ target: { value: 'briaai/RMBG-1.4' }} as any);
-                        }}
-                        className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-                      >
-                        Switch to Cross-browser Version
-                      </button>
-                    )}
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void loadServer();
+                      }}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+                    >
+                      Retry connection
+                    </button>
                   </>
                 ) : (
                   <>
@@ -457,7 +371,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleProcess}
-                    disabled={isProcessing || isLoading || isModelSwitching || isResizing || pendingImages.length === 0}
+                    disabled={isProcessing || isLoading || isResizing || pendingImages.length === 0 || !currentModel}
                     className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-6 py-3 font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
                   >
                   {isProcessing ? (
@@ -480,30 +394,6 @@ export default function App() {
                   )}
                   </button>
                 </div>
-              </div>
-            )}
-
-            {images.length === 0 && (
-              <div className="bg-white rounded-lg p-6 shadow-sm">
-                <h3 className="text-xl text-gray-700 font-semibold mb-4">No image? Try one of these:</h3>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {sampleImages.map((url, index) => (
-                    <button
-                      key={index}
-                      onClick={() => handleSampleImageClick(url)}
-                      className="relative aspect-square overflow-hidden rounded-lg hover:opacity-90 transition-opacity focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <img
-                        src={url}
-                        alt={`Sample ${index + 1}`}
-                        className="w-full h-full object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-                <p className="text-sm text-gray-500 mt-4">
-                  All images are processed locally on your device and are not uploaded to any server.
-                </p>
               </div>
             )}
 

@@ -7,18 +7,26 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "server": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "start": "npm run build && npm run server"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.0",
+    "@koa/router": "^15.7.1",
     "dexie": "^4.4.0",
     "dexie-react-hooks": "^4.4.0",
     "file-saver": "^2.0.0",
+    "formidable": "^3.5.4",
     "jszip": "^3.10.0",
-    "onnxruntime-web": "1.31.1",
+    "koa": "^3.3.0",
+    "koa-static": "^5.0.0",
+    "onnxruntime-node": "1.30.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
-    "react-dropzone": "^19.3.0"
+    "react-dropzone": "^19.3.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
