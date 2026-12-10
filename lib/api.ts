@@ -15,10 +15,17 @@ export interface ServerRuntime {
   platform: string;
 }
 
+export interface ServerResizeInfo {
+  maxDimension: number;
+  kernels: string[];
+  defaultKernel: string;
+}
+
 export interface ServerHealth {
   ok: boolean;
   models: ServerModel[];
   runtime: ServerRuntime;
+  resize?: ServerResizeInfo;
 }
 
 async function parseError(response: Response): Promise<string> {

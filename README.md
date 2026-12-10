@@ -40,9 +40,10 @@ The frontend is built into `dist/`; Koa serves it as static files and exposes th
 
 1. **Add images**: drag and drop, pick files, or paste from the clipboard. Images are queued;
    nothing starts automatically. Each queued card shows `Ready · W × H`.
-2. **Resize (optional)**: click **Resize**, enter a width, and the server resizes the image
-   proportionally with bicubic interpolation by default. The longest side is capped at 4096 px.
-   Resizing is independent from background removal.
+2. **Resize (optional)**: choose the resize kernel in the header (**Default/Bicubic** or
+   **Lanczos3**), click **Resize**, and enter a width. The server resizes the image
+   proportionally; the longest side is capped at 4096 px. Resizing is independent from
+   background removal.
 3. **Model Selection**: choose RMBG-1.4 (fast), RMBG-2.0 (high quality), or MODNet
    (portraits). Only models installed on the server are selectable.
 4. **Background Removal**: click **Remove Background** to send all queued images to the local

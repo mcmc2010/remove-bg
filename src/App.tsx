@@ -23,11 +23,24 @@ export interface ImageFile {
   status?: ImageStatus;
 }
 
+const KERNEL_LABELS: Record<string, string> = {
+  nearest: "Nearest",
+  linear: "Linear",
+  cubic: "Bicubic",
+  mitchell: "Mitchell",
+  lanczos2: "Lanczos2",
+  lanczos3: "Lanczos3",
+};
+
+const kernelLabel = (kernel: string) => KERNEL_LABELS[kernel] ?? kernel;
+
 export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<AppError | null>(null);
   const [currentModel, setCurrentModel] = useState("");
   const [serverModels, setServerModels] = useState<ServerModel[]>([]);
+  const [resizeKernel, setResizeKernel] = useState("");
+  const [defaultResizeKernel, setDefaultResizeKernel] = useState("cubic");
   const [isProcessing, setIsProcessing] = useState(false);
   const [processingProgress, setProcessingProgress] = useState<{ done: number; total: number } | null>(null);
   const [isResizeOpen, setIsResizeOpen] = useState(false);
@@ -45,6 +58,7 @@ export default function App() {
       const available = health.models.filter((model) => model.available);
 
       setServerModels(health.models);
+      setDefaultResizeKernel(health.resize?.defaultKernel ?? "cubic");
       setCurrentModel((previous) => {
         if (available.some((model) => model.id === previous)) {
           return previous;
@@ -133,7 +147,11 @@ export default function App() {
 
     for (const image of targets) {
       try {
-        const resized = await resizeImageOnServer(image.file, width);
+        const resized = await resizeImageOnServer(
+          image.file,
+          width,
+          resizeKernel || undefined
+        );
         setImages(prev => prev.map(img =>
           img.id === image.id
             ? { ...img, file: resized.file, processedFile: undefined, status: "pending" }
@@ -242,33 +260,51 @@ export default function App() {
             <h1 className="text-2xl font-bold text-gray-800">
               RMBG
             </h1>
-            <div className="flex items-center gap-4">
-              <span className="text-gray-600">Model:</span>
-              <select
-                value={currentModel}
-                onChange={handleModelChange}
-                className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                disabled={isLoading || isProcessing}
-              >
-                {serverModels.length === 0 ? (
-                  <option value="">No models available</option>
-                ) : (
-                  <>
-                    {!currentModel && <option value="">Select a model</option>}
-                    {serverModels.map((model) => (
-                      <option
-                        key={model.id}
-                        value={model.id}
-                        disabled={!model.available}
-                        title={model.description}
-                      >
-                        {model.label}
-                        {model.available ? "" : " (not installed)"}
-                      </option>
-                    ))}
-                  </>
-                )}
-              </select>
+            <div className="flex flex-wrap items-center gap-4">
+              <div className="flex items-center gap-2">
+                <span className="text-gray-600">Model:</span>
+                <select
+                  value={currentModel}
+                  onChange={handleModelChange}
+                  className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isLoading || isProcessing}
+                >
+                  {serverModels.length === 0 ? (
+                    <option value="">No models available</option>
+                  ) : (
+                    <>
+                      {!currentModel && <option value="">Select a model</option>}
+                      {serverModels.map((model) => (
+                        <option
+                          key={model.id}
+                          value={model.id}
+                          disabled={!model.available}
+                          title={model.description}
+                        >
+                          {model.label}
+                          {model.available ? "" : " (not installed)"}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <span className="text-gray-600">Resize:</span>
+                <select
+                  value={resizeKernel}
+                  onChange={(event) => setResizeKernel(event.target.value)}
+                  className="bg-white border border-gray-300 rounded-md px-3 py-1 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={isLoading || isResizing}
+                  title="Resampling kernel used by the server for Resize"
+                >
+                  <option value="">Default ({kernelLabel(defaultResizeKernel)})</option>
+                  <option value="lanczos3" disabled={defaultResizeKernel === "lanczos3"}>
+                    Lanczos3
+                  </option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
