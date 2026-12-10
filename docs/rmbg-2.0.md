@@ -1,6 +1,40 @@
 # RMBG-2.0 evaluation
 
-Status: **deferred** (not implemented). The app continues to use RMBG-1.4 as its default model.
+Status: **experimental, wired but not usable in the browser yet**. RMBG-1.4 remains the
+default. The app can load `briaai/RMBG-2.0` when the fp16 weights are present, but the
+official export currently fails inside `onnxruntime-web` (see "Validation results" below).
+
+## Validation results (2026-12-10)
+
+Tested with the official `onnx/model_fp16.onnx` (513 MB) on an Apple M1 Max / Chrome:
+
+1. **Malformed shape metadata.** `onnxruntime-web` rejects the file at session creation
+   with `ShapeInferenceError: Mismatch between number of inferred and declared dimensions
+   (inferred=4 declared=6)`. The export contains ~8.6k invalid `value_info` entries. They
+   can be removed/renamed in the protobuf before loading.
+2. **WebGPU per-shader storage-buffer limit.** BiRefNet contains a `Concat` with 1024
+   inputs and 50 `Split` nodes with 16-32 outputs. A single WebGPU shader may bind at most
+   `maxStorageBuffersPerShaderStage` storage buffers (10 on this adapter, 16 on many
+   desktop GPUs). Inference fails with `Too many storage buffers in shader`. Rewriting the
+   wide Concat/Split nodes into cascades of <=8-wide ops fixes session creation and
+   inference on native ONNX Runtime.
+3. **Browser memory limit.** After the two fixes above, inference still fails with
+   `std::bad_alloc`. `onnxruntime-web` uses 32-bit WebAssembly with a ~4 GB memory limit,
+   which is not enough for BiRefNet at 1024x1024 (490 MB of weights plus activations).
+   The same graph runs in ~10 s on native ONNX Runtime with the CoreML execution provider,
+   so the model and rewritten graph are valid; the limit is specific to the browser runtime.
+
+Related fix: the app now serves the ONNX Runtime files that match the `onnxruntime-web`
+version bundled by Transformers.js (1.31.1). The previous `public/ort` files were from a
+1.31.0-dev build and made WebGPU initialization fail with `_OrtGetEpDevices is not a function`.
+
+Next steps if this is revisited:
+
+- Pre-process the model before loading: strip `value_info` and cascade wide Concat/Split
+  nodes (e.g. with the zero-dependency `onnx-webgpu-cascade-fix` graph-surgery tool).
+- Retry with a smaller export (`model_q4f16.onnx`, 234 MB) or when `onnxruntime-web`
+  supports wasm64 / a lower-memory execution path.
+- Verify on a desktop GPU with `maxStorageBuffersPerShaderStage >= 16`.
 
 ## Summary
 

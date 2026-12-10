@@ -26,12 +26,22 @@ if (env.backends?.onnx?.wasm) {
 
 // Initialize different model configurations
 const WEBGPU_MODEL_ID = "Xenova/modnet";
+const HIGH_QUALITY_MODEL_ID = "briaai/RMBG-2.0";
 const FALLBACK_MODEL_ID = "briaai/RMBG-1.4";
+// RMBG-2.0 is only shipped as an fp16 export, which requires WebGPU with
+// `shader-f16` support.
+const HIGH_QUALITY_MODEL_FILE = "onnx/model_fp16.onnx";
+
+export type ModelId =
+  | typeof FALLBACK_MODEL_ID
+  | typeof WEBGPU_MODEL_ID
+  | typeof HIGH_QUALITY_MODEL_ID;
 
 interface ModelState {
   model: PreTrainedModel | null;
   processor: Processor | null;
   isWebGPUSupported: boolean;
+  isHighQualitySupported: boolean;
   currentModelId: string;
   isIOS: boolean;
 }
@@ -39,7 +49,9 @@ interface ModelState {
 interface ModelInfo {
   currentModelId: string;
   isWebGPUSupported: boolean;
+  isHighQualitySupported: boolean;
   isIOS: boolean;
+  hasModel: boolean;
 }
 
 // iOS detection
@@ -72,66 +84,126 @@ const state: ModelState = {
   model: null,
   processor: null,
   isWebGPUSupported: false,
+  isHighQualitySupported: false,
   currentModelId: FALLBACK_MODEL_ID,
   isIOS: isIOS()
 };
 
-// Initialize WebGPU with proper error handling
-async function initializeWebGPU() {
+// ORT cannot switch wasm.proxy after the backend has initialized. WebGPU
+// sessions require the main-thread backend, so desktop always runs with
+// proxy off. iOS only uses RMBG-1.4, where the worker keeps the UI responsive.
+if (env.backends?.onnx?.wasm) {
+  env.backends.onnx.wasm.proxy = state.isIOS;
+}
+
+async function getWebGPUAdapter(): Promise<any | null> {
   const gpu = (navigator as any).gpu;
   if (!gpu) {
-    return false;
+    return null;
+  }
+  try {
+    return await gpu.requestAdapter();
+  } catch (error) {
+    console.error("Failed to request a WebGPU adapter:", error);
+    return null;
+  }
+}
+
+// RMBG-2.0 is optional: it needs the locally installed fp16 weights and a
+// WebGPU adapter that supports `shader-f16`. Cache the result for the session.
+let highQualitySupport: Promise<boolean> | null = null;
+export function detectHighQualitySupport(): Promise<boolean> {
+  if (!highQualitySupport) {
+    highQualitySupport = (async () => {
+      if (state.isIOS) {
+        return false;
+      }
+
+      const adapter = await getWebGPUAdapter();
+      if (!adapter || !adapter.features?.has?.("shader-f16")) {
+        return false;
+      }
+
+      try {
+        const response = await fetch(
+          `${ASSET_BASE}models/${HIGH_QUALITY_MODEL_ID}/${HIGH_QUALITY_MODEL_FILE}`,
+          { method: "HEAD" }
+        );
+        state.isHighQualitySupported = response.ok;
+      } catch {
+        state.isHighQualitySupported = false;
+      }
+      return state.isHighQualitySupported;
+    })();
+  }
+  return highQualitySupport;
+}
+
+// Initialize a model with the WebGPU backend. Returns null when WebGPU (or
+// fp16) is unavailable, so callers can fall back to another model.
+let lastWebGPUError: string | null = null;
+async function loadWebGPUModel(
+  modelId: string,
+  dtype: "fp16" | "fp32",
+  config?: Record<string, unknown>
+) {
+  const adapter = await getWebGPUAdapter();
+  if (!adapter) {
+    lastWebGPUError = "WebGPU is not available in this browser.";
+    return null;
+  }
+  if (dtype === "fp16" && !adapter.features?.has?.("shader-f16")) {
+    lastWebGPUError = "This GPU does not support fp16 shaders.";
+    return null;
   }
 
   try {
-    // Test if we can actually create an adapter
-    const adapter = await gpu.requestAdapter();
-    if (!adapter) {
-      return false;
-    }
-
-    // Configure environment for WebGPU (models are served locally)
-    if (env.backends?.onnx?.wasm) {
-      env.backends.onnx.wasm.proxy = false;
-    }
-
-    // Wait for WebAssembly initialization
-    await new Promise(resolve => setTimeout(resolve, 100));
-
-    // Initialize model with WebGPU
-    state.model = await AutoModel.from_pretrained(WEBGPU_MODEL_ID, {
+    const model = await AutoModel.from_pretrained(modelId, {
       device: "webgpu",
-      config: {
-        model_type: 'modnet',
-        architectures: ['MODNet']
-      }
+      dtype,
+      ...(config ? { config } : {})
     });
-    state.processor = await AutoProcessor.from_pretrained(WEBGPU_MODEL_ID);
-    state.isWebGPUSupported = true;
-    return true;
+    const processor = await AutoProcessor.from_pretrained(modelId);
+    lastWebGPUError = null;
+    return { model, processor };
   } catch (error) {
-    console.error("WebGPU initialization failed:", error);
-    return false;
+    lastWebGPUError = error instanceof Error ? error.message : String(error);
+    console.error(`WebGPU initialization failed for ${modelId}:`, error);
+    return null;
+  }
+}
+
+// Swap in a newly loaded model and release the previous sessions. Releasing
+// keeps GPU/WASM memory free when switching between large models.
+function applyModel(model: PreTrainedModel, processor: Processor, modelId: string) {
+  const previous = state.model;
+  state.model = model;
+  state.processor = processor;
+  state.currentModelId = modelId;
+
+  if (previous && previous !== model) {
+    previous.dispose().catch((error) => {
+      console.error("Failed to dispose the previous model:", error);
+    });
   }
 }
 
 // Initialize the model based on the selected model ID
 export async function initializeModel(forceModelId?: string): Promise<boolean> {
+  const selectedModelId = forceModelId || FALLBACK_MODEL_ID;
+
   try {
     // Always use RMBG-1.4 for iOS
     if (state.isIOS) {
       console.log('iOS detected, using RMBG-1.4 model');
-      if (env.backends?.onnx?.wasm) {
-        env.backends.onnx.wasm.proxy = true;
-      }
 
-      state.model = await AutoModel.from_pretrained(FALLBACK_MODEL_ID, {
+      const model = await AutoModel.from_pretrained(FALLBACK_MODEL_ID, {
         // Mobile devices use the quantized (smaller) weights.
         dtype: "q8",
         config: { model_type: 'custom' }
       });
 
-      state.processor = await AutoProcessor.from_pretrained(FALLBACK_MODEL_ID, {
+      const processor = await AutoProcessor.from_pretrained(FALLBACK_MODEL_ID, {
         config: {
           do_normalize: true,
           do_pad: false,
@@ -146,34 +218,54 @@ export async function initializeModel(forceModelId?: string): Promise<boolean> {
         }
       });
 
-      state.currentModelId = FALLBACK_MODEL_ID;
+      applyModel(model, processor, FALLBACK_MODEL_ID);
       return true;
     }
 
-    // Non-iOS flow remains the same
-    const selectedModelId = forceModelId || FALLBACK_MODEL_ID;
-    
-    // Try WebGPU if requested
+    // RMBG-2.0 (BiRefNet) only runs on WebGPU with fp16 support.
+    if (selectedModelId === HIGH_QUALITY_MODEL_ID) {
+      if (!state.isHighQualitySupported && !(await detectHighQualitySupport())) {
+        throw new Error(
+          "RMBG-2.0 requires WebGPU with fp16 support and local model files. " +
+          "Run `python3 scripts/download_models.py --model briaai/RMBG-2.0` first."
+        );
+      }
+
+      const loaded = await loadWebGPUModel(HIGH_QUALITY_MODEL_ID, "fp16", {
+        model_type: "birefnet"
+      });
+      if (!loaded) {
+        throw new Error(
+          "Failed to start RMBG-2.0 on WebGPU" +
+          (lastWebGPUError ? `: ${lastWebGPUError}` : ".") +
+          " Switch back to RMBG-1.4."
+        );
+      }
+
+      applyModel(loaded.model, loaded.processor, HIGH_QUALITY_MODEL_ID);
+      return true;
+    }
+
+    // MODNet runs on WebGPU; if it fails, fall through to RMBG-1.4.
     if (selectedModelId === WEBGPU_MODEL_ID) {
-      const webGPUSuccess = await initializeWebGPU();
-      if (webGPUSuccess) {
-        state.currentModelId = WEBGPU_MODEL_ID;
+      const loaded = await loadWebGPUModel(WEBGPU_MODEL_ID, "fp32", {
+        model_type: 'modnet',
+        architectures: ['MODNet']
+      });
+      if (loaded) {
+        applyModel(loaded.model, loaded.processor, WEBGPU_MODEL_ID);
         return true;
       }
-      // If WebGPU fails, fall through to fallback model without error
     }
-    
+
     // Use fallback model (models are served locally)
-    if (env.backends?.onnx?.wasm) {
-      env.backends.onnx.wasm.proxy = true;
-    }
     
     // Use the full-precision model on desktop and the quantized model on mobile
     const mobile = isMobileDevice();
     const dtype = mobile ? "q8" : "fp32";
     console.log(`Using ${dtype} RMBG-1.4 model (${mobile ? "mobile" : "desktop"} device)`);
 
-    state.model = await AutoModel.from_pretrained(FALLBACK_MODEL_ID, {
+    const model = await AutoModel.from_pretrained(FALLBACK_MODEL_ID, {
       dtype,
       progress_callback: (progress: { progress?: number }) => {
         if (typeof progress?.progress === "number") {
@@ -182,7 +274,7 @@ export async function initializeModel(forceModelId?: string): Promise<boolean> {
       }
     });
     
-    state.processor = await AutoProcessor.from_pretrained(FALLBACK_MODEL_ID, {
+    const processor = await AutoProcessor.from_pretrained(FALLBACK_MODEL_ID, {
       revision: "main",
       config: {
         do_normalize: true,
@@ -198,12 +290,11 @@ export async function initializeModel(forceModelId?: string): Promise<boolean> {
       }
     });
     
-    state.currentModelId = FALLBACK_MODEL_ID;
-    
-    if (!state.model || !state.processor) {
+    if (!model || !processor) {
       throw new Error("Failed to initialize model or processor");
     }
     
+    applyModel(model, processor, FALLBACK_MODEL_ID);
     return true;
   } catch (error) {
     console.error("Error initializing model:", error);
@@ -220,7 +311,9 @@ export function getModelInfo(): ModelInfo {
   return {
     currentModelId: state.currentModelId,
     isWebGPUSupported: Boolean((navigator as any).gpu),
-    isIOS: state.isIOS
+    isHighQualitySupported: state.isHighQualitySupported,
+    isIOS: state.isIOS,
+    hasModel: Boolean(state.model && state.processor)
   };
 }
 
@@ -234,13 +327,18 @@ export async function processImage(image: File): Promise<File> {
   try {
     // Pre-process image
     const { pixel_values } = await state.processor(img);
-    
-    // Predict alpha matte
-    const { output } = await state.model({ input: pixel_values });
+
+    // RMBG-2.0 (BiRefNet) expects `pixel_values` and returns `alphas`.
+    // MODNet and RMBG-1.4 expect `input` and return `output`.
+    const outputs =
+      state.currentModelId === HIGH_QUALITY_MODEL_ID
+        ? await state.model({ pixel_values })
+        : await state.model({ input: pixel_values });
+    const mask = outputs.alphas ?? outputs.output;
 
     // Resize mask back to original size
     const maskData = (
-      await RawImage.fromTensor(output[0].mul(255).to("uint8")).resize(
+      await RawImage.fromTensor(mask[0].mul(255).to("uint8")).resize(
         img.width,
         img.height,
       )

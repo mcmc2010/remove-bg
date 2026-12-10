@@ -1,7 +1,8 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useDropzone } from "react-dropzone";
 import { Images } from "./components/Images";
-import { processImages, initializeModel, getModelInfo } from "../lib/process";
+import { processImages, initializeModel, getModelInfo, detectHighQualitySupport } from "../lib/process";
+import type { ModelId } from "../lib/process";
 
 interface AppError {
   message: string;
@@ -33,12 +34,20 @@ const isMobileSafari = () => {
   return iOSSafari && 'ontouchend' in document;
 };
 
+// The initialize helper may fall back to RMBG-1.4, so normalize the ID.
+const toModelId = (id: string): ModelId => {
+  if (id === 'Xenova/modnet') return 'Xenova/modnet';
+  if (id === 'briaai/RMBG-2.0') return 'briaai/RMBG-2.0';
+  return 'briaai/RMBG-1.4';
+};
+
 export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<AppError | null>(null);
   const [isWebGPU, setIsWebGPU] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-  const [currentModel, setCurrentModel] = useState<'briaai/RMBG-1.4' | 'Xenova/modnet'>('briaai/RMBG-1.4');
+  const [isHighQualitySupported, setIsHighQualitySupported] = useState(false);
+  const [currentModel, setCurrentModel] = useState<ModelId>('briaai/RMBG-1.4');
   const [isModelSwitching, setIsModelSwitching] = useState(false);
   const [isModelReady, setIsModelReady] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -57,13 +66,25 @@ export default function App() {
     setIsIOS(isIOSDevice);
     setIsWebGPU(isWebGPUSupported);
     setIsLoading(false);
+
+    // RMBG-2.0 needs WebGPU + local fp16 weights; probe once on mount.
+    let cancelled = false;
+    detectHighQualitySupport().then((supported) => {
+      if (!cancelled) {
+        setIsHighQualitySupported(supported);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleModelChange = async (event: React.ChangeEvent<HTMLSelectElement>) => {
     if (isProcessing) {
       return;
     }
-    const newModel = event.target.value as typeof currentModel;
+    const newModel = event.target.value as ModelId;
     setIsModelSwitching(true);
     setError(null);
     try {
@@ -72,11 +93,16 @@ export default function App() {
         throw new Error("Failed to initialize new model");
       }
       // The requested model may have fallen back to RMBG-1.4.
-      const { currentModelId, isWebGPUSupported } = getModelInfo();
-      setCurrentModel(currentModelId === 'Xenova/modnet' ? 'Xenova/modnet' : 'briaai/RMBG-1.4');
+      const { currentModelId, isWebGPUSupported, isHighQualitySupported: highQuality } = getModelInfo();
+      setCurrentModel(toModelId(currentModelId));
       setIsWebGPU(isWebGPUSupported);
+      setIsHighQualitySupported(highQuality);
       setIsModelReady(true);
     } catch (err) {
+      // Keep the UI in sync with whichever model is actually loaded.
+      const info = getModelInfo();
+      setCurrentModel(toModelId(info.currentModelId));
+      setIsModelReady(info.hasModel);
       setError({
         message: err instanceof Error ? err.message : "Failed to switch models"
       });
@@ -119,11 +145,15 @@ export default function App() {
         if (!initialized) {
           throw new Error("Failed to initialize background removal model");
         }
-        const { currentModelId, isWebGPUSupported } = getModelInfo();
-        setCurrentModel(currentModelId === 'Xenova/modnet' ? 'Xenova/modnet' : 'briaai/RMBG-1.4');
+        const { currentModelId, isWebGPUSupported, isHighQualitySupported: highQuality } = getModelInfo();
+        setCurrentModel(toModelId(currentModelId));
         setIsWebGPU(isWebGPUSupported);
+        setIsHighQualitySupported(highQuality);
         setIsModelReady(true);
       } catch (err) {
+        const info = getModelInfo();
+        setCurrentModel(toModelId(info.currentModelId));
+        setIsModelReady(info.hasModel);
         setError({
           message: err instanceof Error ? err.message : "An unknown error occurred"
         });
@@ -236,6 +266,23 @@ export default function App() {
                   }
                 >
                   <option value="briaai/RMBG-1.4">RMBG-1.4 (Cross-browser)</option>
+                  <option
+                    value="briaai/RMBG-2.0"
+                    disabled={!isWebGPU || !isHighQualitySupported}
+                    title={
+                      !isWebGPU
+                        ? "RMBG-2.0 requires WebGPU with fp16 support"
+                        : !isHighQualitySupported
+                          ? "RMBG-2.0 weights are not installed. Run: python3 scripts/download_models.py --model briaai/RMBG-2.0"
+                          : "Experimental: higher quality edges, but needs a large amount of GPU/WASM memory and may fail on some devices"
+                    }
+                  >
+                    {!isWebGPU
+                      ? "RMBG-2.0 (WebGPU - unavailable)"
+                      : !isHighQualitySupported
+                        ? "RMBG-2.0 (weights not installed)"
+                        : "RMBG-2.0 (Experimental)"}
+                  </option>
                   <option value="Xenova/modnet" disabled={!isWebGPU}>
                     MODNet (WebGPU{isWebGPU ? "" : " - unavailable"})
                   </option>

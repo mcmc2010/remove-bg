@@ -39,6 +39,18 @@ MODELS = {
     ),
 }
 
+# Optional high-quality model. It is large and only runs on WebGPU, so it is
+# not downloaded by default. Use --model briaai/RMBG-2.0 to fetch it.
+OPTIONAL_MODELS = {
+    "briaai/RMBG-2.0": (
+        "config.json",
+        "preprocessor_config.json",
+        "onnx/model_fp16.onnx",
+    ),
+}
+
+ALL_MODELS = {**MODELS, **OPTIONAL_MODELS}
+
 
 def configure_ssl() -> None:
     """Use the system CA bundle on macOS python.org builds, which ship without one."""
@@ -158,7 +170,7 @@ def main() -> int:
     )
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"), help="optional Hugging Face token (default: HF_TOKEN)")
     parser.add_argument("--force", action="store_true", help="download even if the file already exists")
-    parser.add_argument("--model", action="append", metavar="REPO", help="only download this model (repeatable)")
+    parser.add_argument("--model", action="append", metavar="REPO", help="only download this model (repeatable, e.g. briaai/RMBG-2.0)")
     parser.add_argument("--dry-run", action="store_true", help="print what would be downloaded")
     args = parser.parse_args()
     configure_ssl()
@@ -166,10 +178,10 @@ def main() -> int:
     endpoint = args.endpoint.rstrip("/")
     selected = MODELS
     if args.model:
-        unknown = sorted(set(args.model) - set(MODELS))
+        unknown = sorted(set(args.model) - set(ALL_MODELS))
         if unknown:
             parser.error(f"unknown model(s): {', '.join(unknown)}")
-        selected = {repo: files for repo, files in MODELS.items() if repo in args.model}
+        selected = {repo: files for repo, files in ALL_MODELS.items() if repo in args.model}
 
     failed = []
     for repo, files in selected.items():

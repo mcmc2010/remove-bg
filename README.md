@@ -11,6 +11,7 @@ A powerful React + Vite application that removes backgrounds from images directl
 - 🏃‍♂️ Local processing - no server uploads needed
 - 🔒 Privacy-focused - all processing happens in your browser
 - ⚡ Optional WebGPU acceleration for supported browsers
+- 🧪 Experimental RMBG-2.0 option (desktop WebGPU; requires local fp16 weights)
 - 📦 Self-hosted models and ONNX Runtime - no model downloads at runtime
 - 📱 Quantized model on mobile devices
 
@@ -27,6 +28,11 @@ The app implements a cross-browser approach to background removal with optional 
 - For browsers with WebGPU support, offers [MODNet](https://huggingface.co/Xenova/modnet) as an alternative
 - Can be enabled through a dropdown when WebGPU is available
 - Leverages GPU acceleration for potentially faster processing
+
+### Experimental: RMBG-2.0
+- [RMBG-2.0](https://huggingface.co/briaai/RMBG-2.0) can be selected when its fp16 weights are installed locally and WebGPU supports `shader-f16`
+- Higher quality edges, but much larger and heavier; it currently hits browser memory limits on some devices
+- See [docs/rmbg-2.0.md](docs/rmbg-2.0.md) for the validation status and known blockers
 
 Both implementations use Transformers.js to run the machine learning models directly in the browser, eliminating the need for server-side processing. The model files and the ONNX Runtime WASM are served from this app; remote model downloads are disabled at runtime.
 
@@ -57,6 +63,11 @@ npm install
 python3 scripts/download_models.py
 ```
 The script only uses the Python standard library. Files that already exist are skipped, interrupted downloads resume from a `.part` file, and `HF_ENDPOINT=https://hf-mirror.com` can be used in regions where Hugging Face is slow.
+
+To also fetch the optional RMBG-2.0 fp16 model (~490 MB):
+```bash
+python3 scripts/download_models.py --model briaai/RMBG-2.0
+```
 
 4. Start the development server:
 ```bash
