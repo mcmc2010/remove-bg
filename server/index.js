@@ -14,6 +14,7 @@ import {
   resolveModelId,
   runtimeInfo,
 } from "./rmbg.js";
+import { MAX_DIMENSION, listResizeKernels, resizeImage } from "./resize.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, "..", "dist");
@@ -52,32 +53,102 @@ router.get("/api/health", (ctx) => {
     ok: true,
     models: listModels(),
     runtime: runtimeInfo(),
+    resize: {
+      maxDimension: MAX_DIMENSION,
+      kernels: listResizeKernels(),
+      defaultKernel: process.env.RESIZE_KERNEL ?? "cubic",
+    },
   };
 });
 
-router.post("/api/remove-background", async (ctx) => {
-  const form = formidable({
+function createForm() {
+  return formidable({
     maxFiles: 1,
     maxFileSize: 50 * 1024 * 1024,
     filter: (part) => Boolean(part.mimetype?.startsWith("image/")),
   });
+}
 
+function firstField(value) {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+async function readImageUpload(ctx) {
+  const [fields, files] = await createForm().parse(ctx.req);
+  const fileField = files.image;
+  const uploaded = Array.isArray(fileField) ? fileField[0] : fileField;
+
+  if (!uploaded) {
+    const error = new Error("Missing image file");
+    error.status = 400;
+    throw error;
+  }
+
+  return { uploaded, fields };
+}
+
+function handleUploadError(ctx, error, fallbackMessage) {
+  if (error.httpCode === 413 || error.code === 1009) {
+    ctx.status = 413;
+    ctx.body = { error: "Image is too large (max 50 MB)" };
+    return;
+  }
+
+  const status = error.httpCode ?? error.status ?? 500;
+  ctx.status = status;
+  ctx.body = { error: error.message ?? fallbackMessage };
+  if (status >= 500) {
+    console.error(error);
+  }
+}
+
+router.post("/api/resize", async (ctx) => {
   let uploadedPath = null;
   try {
-    const [fields, files] = await form.parse(ctx.req);
-    const fileField = files.image;
-    const uploaded = Array.isArray(fileField) ? fileField[0] : fileField;
+    const { uploaded, fields } = await readImageUpload(ctx);
+    uploadedPath = uploaded.filepath;
 
-    if (!uploaded) {
+    const width = Number(firstField(fields.width));
+    if (!Number.isFinite(width) || width < 1 || width > MAX_DIMENSION) {
       ctx.status = 400;
-      ctx.body = { error: "Missing image file" };
+      ctx.body = { error: `Width must be between 1 and ${MAX_DIMENSION}` };
       return;
     }
 
+    const kernel = firstField(fields.kernel);
+    const input = await fs.promises.readFile(uploaded.filepath);
+    const result = await resizeImage(input, {
+      width,
+      kernel,
+      mimetype: uploaded.mimetype,
+    });
+
+    ctx.type = result.contentType;
+    ctx.set("Cache-Control", "no-store");
+    ctx.set("X-Image-Width", String(result.width));
+    ctx.set("X-Image-Height", String(result.height));
+    ctx.body = result.data;
+
+    console.log(
+      `[api] resize ${uploaded.originalFilename ?? "image"} -> ` +
+        `${result.width}x${result.height} (${kernel ?? "default"})`
+    );
+  } catch (error) {
+    handleUploadError(ctx, error, "Failed to resize the image");
+  } finally {
+    if (uploadedPath) {
+      await fs.promises.unlink(uploadedPath).catch(() => {});
+    }
+  }
+});
+
+router.post("/api/remove-background", async (ctx) => {
+  let uploadedPath = null;
+  try {
+    const { uploaded, fields } = await readImageUpload(ctx);
     uploadedPath = uploaded.filepath;
-    const modelField = fields.model;
-    const requestedModel = Array.isArray(modelField) ? modelField[0] : modelField;
-    const model = resolveModelId(requestedModel);
+
+    const model = resolveModelId(firstField(fields.model));
     const input = await fs.promises.readFile(uploaded.filepath);
 
     console.log(
@@ -90,14 +161,7 @@ router.post("/api/remove-background", async (ctx) => {
     ctx.set("Cache-Control", "no-store");
     ctx.body = png;
   } catch (error) {
-    if (error.httpCode === 413 || error.code === 1009) {
-      ctx.status = 413;
-      ctx.body = { error: "Image is too large (max 50 MB)" };
-      return;
-    }
-    ctx.status = error.status ?? 500;
-    ctx.body = { error: error.message ?? "Failed to remove the background" };
-    console.error(error);
+    handleUploadError(ctx, error, "Failed to remove the background");
   } finally {
     if (uploadedPath) {
       await fs.promises.unlink(uploadedPath).catch(() => {});
@@ -140,6 +204,9 @@ const server = app.listen(port, host, () => {
   }
   console.log(`Model root: ${runtimeInfo().modelRoot}`);
   console.log(`Execution providers: ${runtimeInfo().executionProviders.join(", ")}`);
+  console.log(
+    `Resize: kernel=${process.env.RESIZE_KERNEL ?? "cubic"}, max=${MAX_DIMENSION}px`
+  );
 });
 
 // Large models can take a while on CPU; keep the request alive.

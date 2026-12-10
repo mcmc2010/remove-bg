@@ -92,3 +92,64 @@ export async function removeBackgroundOnServer(
     clearTimeout(timeout);
   }
 }
+
+export interface ResizeResult {
+  file: File;
+  width: number;
+  height: number;
+}
+
+export async function resizeImageOnServer(
+  file: File,
+  width: number,
+  kernel?: string
+): Promise<ResizeResult> {
+  const form = new FormData();
+  form.append("image", file);
+  form.append("width", String(width));
+  if (kernel) {
+    form.append("kernel", kernel);
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 60_000);
+
+  try {
+    const response = await fetch(`${API_BASE}/api/resize`, {
+      method: "POST",
+      body: form,
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(await parseError(response));
+    }
+
+    const widthHeader = Number(response.headers.get("X-Image-Width"));
+    const heightHeader = Number(response.headers.get("X-Image-Height"));
+    const blob = await response.blob();
+    const type = response.headers.get("Content-Type") ?? blob.type ?? "image/png";
+    const extension = type.includes("jpeg")
+      ? "jpg"
+      : type.includes("webp")
+        ? "webp"
+        : "png";
+    const actualWidth = Number.isFinite(widthHeader) && widthHeader > 0 ? widthHeader : width;
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "image";
+
+    return {
+      file: new File([blob], `${baseName}-${actualWidth}w.${extension}`, {
+        type,
+        lastModified: Date.now(),
+      }),
+      width: actualWidth,
+      height: Number.isFinite(heightHeader) && heightHeader > 0 ? heightHeader : 0,
+    };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("The server took too long to resize this image.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}

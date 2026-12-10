@@ -7,7 +7,7 @@ never downloads model weights or runs WebGPU/WASM inference.
 ## Features
 
 - 🎯 Background removal with RMBG-1.4, RMBG-2.0, or MODNet
-- 📐 Resize queued images to a custom width (aspect ratio preserved, 4K max)
+- 📐 Resize queued images on the server to a custom width (bicubic by default, 4K max)
 - 📏 Ready badges show each queued image's dimensions
 - 🎨 Custom background color and image selection while editing
 - 💾 Download transparent or edited PNGs
@@ -21,11 +21,11 @@ never downloads model weights or runs WebGPU/WASM inference.
 
 ```
 Browser (React UI)
-        │  POST /api/remove-background
+        │  POST /api/resize  or  POST /api/remove-background
         ▼
 Koa server (Node)
         ├── formidable  → temporary upload
-        ├── sharp       → resize / normalize / apply alpha
+        ├── sharp       → resize (bicubic) / normalize / apply alpha
         └── onnxruntime-node
               ├── CoreML (macOS)
               ├── CUDA (Linux GPU, opt-in)
@@ -40,9 +40,9 @@ The frontend is built into `dist/`; Koa serves it as static files and exposes th
 
 1. **Add images**: drag and drop, pick files, or paste from the clipboard. Images are queued;
    nothing starts automatically. Each queued card shows `Ready · W × H`.
-2. **Resize (optional)**: click **Resize**, enter a width, and the height is calculated
-   proportionally. The longest side is capped at 4096 px. Resizing is independent from
-   background removal.
+2. **Resize (optional)**: click **Resize**, enter a width, and the server resizes the image
+   proportionally with bicubic interpolation by default. The longest side is capped at 4096 px.
+   Resizing is independent from background removal.
 3. **Model Selection**: choose RMBG-1.4 (fast), RMBG-2.0 (high quality), or MODNet
    (portraits). Only models installed on the server are selectable.
 4. **Background Removal**: click **Remove Background** to send all queued images to the local
@@ -108,6 +108,7 @@ The production build is still served by Koa after `npm run build`.
 | `HOST` | `0.0.0.0` | Bind address; use `127.0.0.1` for this machine only |
 | `MODEL_ROOT` | `server/models` | Directory containing model folders |
 | `ORT_EP` | `coreml,cpu` on macOS, `cpu` elsewhere | Comma-separated execution providers |
+| `RESIZE_KERNEL` | `cubic` | sharp resize kernel: `nearest`, `linear`, `cubic`, `mitchell`, `lanczos2`, `lanczos3` |
 
 Examples:
 
@@ -120,6 +121,9 @@ npm run server
 
 # Linux with a CUDA-enabled onnxruntime-node build
 ORT_EP=cuda,cpu npm run server
+
+# Use Lanczos3 for resizing instead of bicubic
+RESIZE_KERNEL=lanczos3 npm run server
 
 # This machine only
 HOST=127.0.0.1 npm run server
@@ -148,9 +152,8 @@ returns the installed models and runtime information.
 - React + Vite + TailwindCSS
 - Koa, `@koa/router`, `koa-static`, and `formidable`
 - `onnxruntime-node` with CoreML / CUDA / CPU execution providers
-- `sharp` for decoding, resizing, normalization, and alpha compositing
+- `sharp` for decoding, resizing (bicubic by default), normalization, and alpha compositing
 - Transformers.js `AutoProcessor` (server-side) for model-compatible preprocessing
-- Canvas 2D and `createImageBitmap` for client-side image resizing
 
 ## Roadmap
 

@@ -5,9 +5,10 @@ import { ResizeDialog } from "./components/ResizeDialog";
 import {
   fetchServerHealth,
   removeBackgroundOnServer,
+  resizeImageOnServer,
   type ServerModel,
 } from "../lib/api";
-import { getImageSize, resizeImageFile, type ImageSize } from "../lib/resize";
+import { getImageSize, type ImageSize } from "../lib/resize";
 
 interface AppError {
   message: string;
@@ -132,7 +133,7 @@ export default function App() {
 
     for (const image of targets) {
       try {
-        const resized = await resizeImageFile(image.file, width);
+        const resized = await resizeImageOnServer(image.file, width);
         setImages(prev => prev.map(img =>
           img.id === image.id
             ? { ...img, file: resized.file, processedFile: undefined, status: "pending" }
