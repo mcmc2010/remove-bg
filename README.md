@@ -8,7 +8,7 @@ never downloads model weights or runs WebGPU/WASM inference.
 
 - 🎯 Background removal with RMBG-1.4, RMBG-2.0, or MODNet
 - 📐 Resize queued images on the server to a custom width (bicubic by default, 4K max)
-- 📏 Ready badges show each queued image's dimensions
+- 📏 Ready and Done badges show each image's dimensions
 - 🎨 Custom background color and image selection while editing
 - 💾 Download transparent or edited PNGs
 - 🔍 Full-screen preview with zoom, drag-to-pan, and a checkerboard for transparency

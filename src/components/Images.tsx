@@ -83,6 +83,16 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
     setProcessedImageUrl(editedImageUrl);
   };
 
+  const updateDimensions = (image: HTMLImageElement) => {
+    const { naturalWidth, naturalHeight } = image;
+    if (!naturalWidth || !naturalHeight) return;
+    setDimensions((previous) =>
+      previous?.width === naturalWidth && previous?.height === naturalHeight
+        ? previous
+        : { width: naturalWidth, height: naturalHeight }
+    );
+  };
+
   return (
     <div className="bg-white rounded-lg shadow-md overflow-hidden">
       <div className="relative">
@@ -120,12 +130,18 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
               </div>
             </div>
           ) : isProcessed ? (
-            <div className="w-full aspect-square bg-checkered">
+            <div className="relative w-full aspect-square bg-checkered">
               <img
                 className="w-full h-full object-cover transition-opacity duration-200"
                 src={processedImageUrl || processedURL}
                 alt={`Processed image ${image.id}`}
+                onLoad={(event) => updateDimensions(event.currentTarget)}
               />
+              <span className="pointer-events-none absolute left-2 top-2 whitespace-nowrap rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-sm">
+                {dimensions
+                  ? `Done · ${dimensions.width} × ${dimensions.height}`
+                  : "Done"}
+              </span>
             </div>
           ) : (
             <div className="relative w-full aspect-square">
@@ -133,15 +149,7 @@ function ImageSpot({ image, onDelete }: ImageSpotProps) {
                 className="w-full h-full object-cover transition-opacity duration-200"
                 src={url}
                 alt={`Original image ${image.id}`}
-                onLoad={(event) => {
-                  const { naturalWidth, naturalHeight } = event.currentTarget;
-                  if (!naturalWidth || !naturalHeight) return;
-                  setDimensions((previous) =>
-                    previous?.width === naturalWidth && previous?.height === naturalHeight
-                      ? previous
-                      : { width: naturalWidth, height: naturalHeight }
-                  );
-                }}
+                onLoad={(event) => updateDimensions(event.currentTarget)}
               />
               <span
                 className={`pointer-events-none absolute left-2 top-2 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium text-white ${
