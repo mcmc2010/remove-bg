@@ -222,6 +222,17 @@ const server = app.listen(port, host, () => {
   );
   console.log(`Execution providers: ${providers.map(providerLabel).join(" → ")}`);
   console.log(`Model root: ${runtimeInfo().modelRoot}`);
+  const installedModels = listModels();
+  console.log(
+    `Models: ${installedModels
+      .map((model) => `${model.label}${model.available ? "" : " (missing)"}`)
+      .join(", ")}`
+  );
+  if (!installedModels.some((model) => model.available)) {
+    console.warn(
+      "No models found. Run `python3 scripts/download_models.py` or set MODEL_ROOT."
+    );
+  }
   console.log(
     `Resize: kernel=${process.env.RESIZE_KERNEL ?? "cubic"}, max=${MAX_DIMENSION}px`
   );
