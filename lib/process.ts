@@ -14,13 +14,20 @@ const ASSET_BASE = import.meta.env.BASE_URL;
 env.allowLocalModels = true;
 env.allowRemoteModels = false;
 env.localModelPath = `${ASSET_BASE}models/`;
+
+// The self-hosted runtime must match the bundled onnxruntime-web build. Include
+// its version in the URL so browsers don't reuse a stale wasm/mjs from an older
+// build (which fails with `_OrtGetEpDevices is not a function`).
+const ORT_VERSION = ((env.backends?.onnx as any)?.versions?.web as string | undefined) ?? "1.31.1";
+const ORT_ASSET_QUERY = `?v=${encodeURIComponent(ORT_VERSION)}`;
+
 if (env.backends?.onnx?.wasm) {
   // Use the object form so transformers.js pre-fetches the .mjs factory and
   // loads it from a blob URL. Vite does not allow importing modules from
   // `public/`, which is where the self-hosted runtime files live.
   env.backends.onnx.wasm.wasmPaths = {
-    mjs: `${ASSET_BASE}ort/ort-wasm-simd-threaded.asyncify.mjs`,
-    wasm: `${ASSET_BASE}ort/ort-wasm-simd-threaded.asyncify.wasm`,
+    mjs: `${ASSET_BASE}ort/ort-wasm-simd-threaded.asyncify.mjs${ORT_ASSET_QUERY}`,
+    wasm: `${ASSET_BASE}ort/ort-wasm-simd-threaded.asyncify.wasm${ORT_ASSET_QUERY}`,
   };
 }
 

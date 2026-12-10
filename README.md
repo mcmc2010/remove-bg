@@ -77,7 +77,7 @@ npm run dev
 ### Local assets
 
 - `public/models/` - model weights downloaded by the script above (ignored by git)
-- `public/ort/` - ONNX Runtime WASM files, committed so the app works without fetching a runtime at startup
+- `public/ort/` - ONNX Runtime WASM files, committed so the app works without fetching a runtime at startup. These must match the `onnxruntime-web` version pinned in `package.json`; the app adds the version to the asset URL so stale files are not reused.
 
 ## Browser Support
 
