@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download the ONNX models used by the Node backend into server/models.
+"""Download the ONNX models used by the Node backend into models.
 
 Only the Python standard library is used, so no virtualenv is required.
 
@@ -20,12 +20,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DEST = ROOT / "server" / "models"
+DEFAULT_DEST = ROOT / "models"
 DEFAULT_ENDPOINT = "https://huggingface.co"
 USER_AGENT = "remove-bg-model-downloader/1.0"
 
 # Files required by transformers.js to load each model from a local directory.
-# The Node backend reads these from `server/models` by default.
+# The Node backend reads these from `models` by default.
 MODELS = {
     "briaai/RMBG-1.4": (
         "config.json",

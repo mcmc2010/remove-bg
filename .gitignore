@@ -24,8 +24,7 @@ dist-ssr
 *.sw?
 
 # Local model assets
-public/models/
-server/models/
+/models/
 
 # Python
 __pycache__/

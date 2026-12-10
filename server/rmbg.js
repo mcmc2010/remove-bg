@@ -9,7 +9,7 @@ import sharp from "sharp";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export const MODEL_ROOT = path.resolve(
-  process.env.MODEL_ROOT ?? path.join(__dirname, "models")
+  process.env.MODEL_ROOT ?? path.join(__dirname, "..", "models")
 );
 
 env.allowLocalModels = true;

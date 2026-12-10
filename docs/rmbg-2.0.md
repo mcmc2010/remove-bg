@@ -30,8 +30,8 @@ The original model emits non-fatal shape-reuse warnings from CoreML, but the out
 
 ## Backend integration
 
-- Model root: `server/models` (override with `MODEL_ROOT`)
-- Model files: `server/models/<org>/<model>/...` (gitignored)
+- Model root: `models` (override with `MODEL_ROOT`)
+- Model files: `models/<org>/<model>/...` (gitignored)
 - Inference is serialized so only one large model runs at a time.
 - Execution providers:
   - macOS: `coreml,cpu`

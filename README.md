@@ -66,7 +66,7 @@ cd remove-bg
 npm install
 ```
 
-3. Download the model files into `server/models` (one-time, ~244 MB):
+3. Download the model files into `models/` (one-time, ~244 MB):
 ```bash
 python3 scripts/download_models.py
 ```
@@ -107,7 +107,7 @@ The production build is still served by Koa after `npm run build`.
 | --- | --- | --- |
 | `PORT` | `8787` | HTTP port |
 | `HOST` | `0.0.0.0` | Bind address; use `127.0.0.1` for this machine only |
-| `MODEL_ROOT` | `server/models` | Directory containing model folders |
+| `MODEL_ROOT` | `models` | Directory containing model folders |
 | `ORT_EP` | `coreml,cpu` on macOS, `cpu` elsewhere | Comma-separated execution providers |
 | `RESIZE_KERNEL` | `cubic` | sharp resize kernel: `nearest`, `linear`, `cubic`, `mitchell`, `lanczos2`, `lanczos3` |
 
@@ -126,6 +126,9 @@ ORT_EP=cuda,cpu npm run server
 # Use Lanczos3 for resizing instead of bicubic
 RESIZE_KERNEL=lanczos3 npm run server
 
+# Put models outside the repository (optional)
+MODEL_ROOT=/path/to/rmbg-models npm run server
+
 # This machine only
 HOST=127.0.0.1 npm run server
 ```
@@ -135,7 +138,8 @@ returns the installed models and runtime information.
 
 ## Model Files
 
-- `server/models/<org>/<model>/...` - model weights (ignored by git)
+- `models/<org>/<model>/...` - model weights (ignored by git)
+- The backend code lives in `server/`; model weights are a separate resource directory and can be moved outside the repository with `MODEL_ROOT`
 - RMBG-1.4 is ~168 MB fp32; RMBG-2.0 is ~490 MB fp16; MODNet is ~25 MB
 - The browser bundle contains no model weights and no ONNX Runtime Web assets
 
